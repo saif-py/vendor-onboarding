@@ -4,7 +4,8 @@ A vendor fills in a registration form with business, GST, bank and signatory det
 
 ## Open it
 
-- **Live link:** open `index.html` from GitHub Pages. Everything works in any browser.
+- **Live link:** open `index.html` from GitHub Pages. Everything works in any browser on the link 
+https://saif-py.github.io/vendor-onboarding/.
 - **Locally with Claude Code:** see below.
 
 ## How documents are read
