@@ -2,7 +2,7 @@
 
 Zamp AI Solutions Analyst case study, PS-2 (vendor onboarding). Built by Saif Siddiqui.
 
-**Live tool:** https://saif-py.github.io/vendor-onboarding/#queue
+**Live tool:** https://saif-py.github.io/vendor-onboarding
 
 Opens in any browser, no sign-in needed. Use the tabs at the top to move between Register vendor, Review queue, All submissions and How checks work.
 
