@@ -187,7 +187,7 @@ legend+p{clear:both;color:var(--mute);font-size:15px;margin-bottom:18px}
     </div>
    </fieldset>
 
-   <fieldset id="s-docs"><legend>Documents</legend><p>JPG or PNG. The incorporation certificate is needed only for companies. <span id="docAi"></span></p>
+   <fieldset id="s-docs"><legend>Documents</legend><p>PDF, JPG or PNG. The incorporation certificate is needed only for companies. <span id="docAi"></span></p>
     <div class="docs" id="docs"></div>
    </fieldset>
 
@@ -317,7 +317,7 @@ legend+p{clear:both;color:var(--mute);font-size:15px;margin-bottom:18px}
 
 <!-- ============ RULES ============ -->
 <section class="page" id="v-rules" hidden>
- <div class="page-head"><div><h1>How checks work</h1><p>Every vendor ends as approved, pending or rejected. Fixed rules decide the result, so each one can be explained. Claude only reads uploaded documents and helps write emails.</p></div></div>
+ <div class="page-head"><div><h1>How checks work</h1><p>Every vendor ends as approved, pending or rejected. Fixed rules decide the result, so each one can be explained. Document reading only extracts numbers and names from uploads.</p></div></div>
  <div class="rules">
   <div class="sheet"><h2>Order of checks</h2><ol id="orderList"></ol></div>
   <div class="sheet"><h2>Status</h2><table class="rtbl"><tbody>
@@ -336,7 +336,7 @@ legend+p{clear:both;color:var(--mute);font-size:15px;margin-bottom:18px}
   <li>All test vendors, numbers and documents are made up.</li>
   <li>Duplicates are checked only against vendors this company has already onboarded, and the vendor is not told about this check.</li>
   <li>Hard rules decide alone; risk points only add up. A person reviews anything between 30 and 60 points or with 1 to 2 missing items.</li>
-  <li>Claude reads uploaded documents and can rewrite emails. It never makes the approve or reject decision.</li>
+  <li>Documents are read by Claude when the page is open in Claude, by the reviewer's own Claude Code when run locally with server.js, and otherwise by text recognition in the browser. Reading only extracts numbers and names; it never makes the approve or reject decision.</li>
   <li>History is saved in this browser.</li></ul></div>
 </section>
 </main>
@@ -416,6 +416,7 @@ $('testPick').innerHTML = '<option value="">Choose…</option>' + groups.map(g =
 
 /* ---------- state ---------- */
 let current = null, uploads = {}, removed = {}, sample = null, fast = false;
+let READER = { kind:'ocr', label:'in-browser text reading' };
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 let runs = store.get('vo-runs-v2', []);
 let registryAdds = store.get('vo-registry-v2', []);
@@ -451,11 +452,11 @@ function renderDocs() {
   const vslug = slug($('legalName').value || 'vendor');
   let cls = '', sub, extra = '';
   if (!st) sub = 'Not attached';
-  else if (st.kind === 'upload') { cls = 'has'; sub = `${esc(st.file.name)} · ${Math.max(1, Math.round(st.file.size/1024))} KB · ${sample ? 'Claude will read this' : 'not read automatically, sign in to Claude for that'}`; }
+  else if (st.kind === 'upload') { cls = 'has'; sub = `${esc(st.file.name)} · ${Math.max(1, Math.round(st.file.size/1024))} KB · read by ${READER.label} on submit`; }
   else if (st.kind === 'junk') { cls = 'bad'; sub = `${vslug}_cheque.jpg · this image does not look like a cheque`; }
   else { cls = 'has'; sub = `${vslug}_${({chq:'cheque',inc:'incorporation',pan:'pan_card',gst:'gst_certificate'})[k]}.jpg · test file`; extra = `<details><summary>Details read from document</summary>${docFields(k, st.d)}</details>`; }
   return `<div class="doc ${cls}"><div class="ic">${docIcon}</div><div><div class="t">${name}</div><div class="s">${sub}</div></div>
-   <div class="acts"><label>${st ? 'Replace' : 'Upload'}<input type="file" data-k="${k}" accept="image/png,image/jpeg,image/webp" aria-label="Upload ${name}"></label>${st ? `<button type="button" class="btn-quiet" data-rm="${k}" aria-label="Remove ${name}">Remove</button>` : ''}</div>${extra}</div>`;
+   <div class="acts"><label>${st ? 'Replace' : 'Upload'}<input type="file" data-k="${k}" accept="application/pdf,image/png,image/jpeg,image/webp" aria-label="Upload ${name}"></label>${st ? `<button type="button" class="btn-quiet" data-rm="${k}" aria-label="Remove ${name}">Remove</button>` : ''}</div>${extra}</div>`;
  }).join('');
  updateToc();
 }
@@ -494,14 +495,79 @@ function sim(a, b) {
  return Math.round(200 * inter / n);
 }
 
-/* ---------- AI document reading ---------- */
-async function readUpload(k, file) {
- const what = { pan:'a PAN card: number (10 chars) and name', gst:'a GST registration certificate: gstin, legal name, state', chq:'a cancelled cheque: account holder name, account number, IFSC', inc:'a certificate of incorporation: company name, CIN' }[k];
- const shape = { pan:'{"isDocument":true,"number":"","name":"","confidence":0.0}', gst:'{"isDocument":true,"gstin":"","name":"","state":"","confidence":0.0}', chq:'{"isDocument":true,"holder":"","account":"","ifsc":"","confidence":0.0}', inc:'{"isDocument":true,"name":"","cin":"","confidence":0.0}' }[k];
- const v = await sample.json(`You read Indian business documents. The image should be ${what}. If it is not that document, set isDocument false. Reply with JSON only, exactly this shape: ${shape}. confidence is 0 to 1 for how sure you are of the key number.`, { images:[file], modelTier:'default' });
- if (!v || v.isDocument === false) return 'junk';
- const out = { ...v, conf: Number(v.confidence ?? 1) }; ['number','gstin','account','ifsc'].forEach(x => { if (out[x]) out[x] = String(out[x]).replace(/\s/g,'').toUpperCase(); });
+/* ---------- document reading: Claude in Claude, Claude Code locally, OCR in any browser ---------- */
+const DOC_ASK = { pan:'a PAN card: number (10 chars) and name', gst:'a GST registration certificate: gstin, legal name, state', chq:'a cancelled cheque: account holder name, account number, IFSC', inc:'a certificate of incorporation: company name, CIN' };
+const DOC_SHAPE = { pan:'{"isDocument":true,"readable":true,"number":"","name":"","confidence":0.0}', gst:'{"isDocument":true,"readable":true,"gstin":"","name":"","state":"","confidence":0.0}', chq:'{"isDocument":true,"readable":true,"holder":"","account":"","ifsc":"","confidence":0.0}', inc:'{"isDocument":true,"readable":true,"name":"","cin":"","confidence":0.0}' };
+const docPrompt = k => `You read Indian business documents. The file should be ${DOC_ASK[k]}. If it is too blurry or dark to read, set readable false. If it is readable but not that document, set isDocument false. Reply with JSON only, exactly this shape: ${DOC_SHAPE[k]}. confidence is 0 to 1 for how sure you are of the key number.`;
+function normalize(v) {
+ if (!v || v.readable === false) return 'unreadable';
+ if (v.isDocument === false) return 'junk';
+ const out = { ...v, conf: Number(v.confidence ?? v.conf ?? 1) };
+ ['number','gstin','account','ifsc','cin'].forEach(x => { if (out[x]) out[x] = String(out[x]).replace(/\s/g,'').toUpperCase(); });
  return out;
+}
+const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+let pdfLib = null;
+async function pdfjs() { if (!pdfLib) { pdfLib = await import(new URL('lib/pdf/pdf.min.mjs', location.href).href); pdfLib.GlobalWorkerOptions.workerSrc = new URL('lib/pdf/pdf.worker.min.mjs', location.href).href; } return pdfLib; }
+async function pdfPage(file) {
+ const lib = await pdfjs(); const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise; const page = await doc.getPage(1);
+ const tc = await page.getTextContent(); const text = tc.items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join('');
+ const vp = page.getViewport({ scale: 2 }); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+ await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+ const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+ return { text, image: new File([blob], file.name.replace(/\.pdf$/i, '') + '.png', { type:'image/png' }) };
+}
+async function readWithClaude(k, file) {
+ const img = isPdf(file) ? (await pdfPage(file)).image : file;
+ return normalize(await sample.json(docPrompt(k), { images:[img], modelTier:'default' }));
+}
+async function readWithClaudeCode(k, file) {
+ const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(file); });
+ const r = await fetch('/api/read', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ kind:k, name:file.name, data, prompt: docPrompt(k) }) });
+ if (!r.ok) throw new Error('claude code ' + r.status);
+ return normalize(await r.json());
+}
+let ocrWorker = null;
+const loadScript = src => new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = rej; document.head.appendChild(el); });
+async function ocr(img) {
+ if (!ocrWorker) {
+  if (!window.Tesseract) await loadScript('lib/ocr/tesseract.min.js');
+  const abs = p => new URL(p, location.href).href;
+  ocrWorker = await Tesseract.createWorker('eng', 1, { workerPath: abs('lib/ocr/worker.min.js'), corePath: abs('lib/ocr/'), langPath: abs('lib/ocr'), gzip: true, workerBlobURL: false });
+ }
+ const { data } = await ocrWorker.recognize(img);
+ return { text: data.text || '', conf: (data.confidence || 0) / 100 };
+}
+function parseDoc(k, text, conf) {
+ const T = text.toUpperCase().replace(/[|]/g, 'I');
+ const lines = T.split(/\n/).map(l => l.trim()).filter(Boolean);
+ const find = rx => (T.replace(/[ ]+(?=[A-Z0-9]{1,3}\b)/g, m => m).match(rx) || [])[0];
+ const pan = find(/\b[A-Z]{5}[0-9]{4}[A-Z]\b/), gstin = find(/\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]\b/), ifsc = find(/\b[A-Z]{4}0[A-Z0-9]{6}\b/), cin = find(/\b[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}\b/);
+ const acm = T.match(/(?:A\/?C|ACCOUNT)\s*(?:NO\.?|NUMBER)?\s*[:.]?\s*([0-9 ]{9,22})/);
+ const account = acm ? acm[1].replace(/\s/g,'') : undefined;
+ const after = rx => { const i = lines.findIndex(l => rx.test(l)); return i >= 0 && lines[i+1] ? lines[i+1].replace(/[^A-Z0-9 &.\-]/g,'').trim() : ''; };
+ const KW = { pan:/PERMANENT ACCOUNT|INCOME TAX|PAN CARD/, gst:/GOODS AND SERVICES|GST REGISTRATION|REGISTRATION OF GST|GSTIN|\bGST\b/, chq:/CHEQUE|CANCELLED|IFSC|\bA\/C\b|RUPEES|\bPAY\b/, inc:/INCORPORATION|CORPORATE IDENTITY/ };
+ const KEY = { pan, gst:gstin, chq:ifsc || account, inc:cin };
+ const letters = (T.match(/[A-Z]/g) || []).length;
+ if (!KW[k].test(T) && !KEY[k]) return letters < 25 || conf < 0.35 ? 'unreadable' : 'junk';
+ const c = KEY[k] ? conf : Math.min(conf, 0.3);
+ if (k === 'pan') return { number: pan || '', name: after(/^NAME\b/), conf: c };
+ if (k === 'gst') return { gstin: gstin || '', name: after(/LEGAL NAME/), state: after(/^STATE\b/), conf: c };
+ if (k === 'chq') { const i = lines.findIndex(l => /A\/?C|ACCOUNT/.test(l)); const holder = i >= 0 && lines[i+1] ? lines[i+1].replace(/[^A-Z0-9 &.\-]/g,'').trim() : ''; return { holder, account: account || '', ifsc: ifsc || '', conf: c }; }
+ return { name: after(/CERTIFIES THAT/), cin: cin || '', conf: c };
+}
+async function readWithOcr(k, file) {
+ if (isPdf(file)) {
+  const pg = await pdfPage(file);
+  if (pg.text.replace(/\s/g,'').length > 40) return parseDoc(k, pg.text, 0.95);
+  const o = await ocr(pg.image); return parseDoc(k, o.text, o.conf);
+ }
+ const o = await ocr(file); return parseDoc(k, o.text, o.conf);
+}
+async function readDoc(k, file) {
+ if (READER.kind === 'claude') return readWithClaude(k, file);
+ if (READER.kind === 'cc') { try { return await readWithClaudeCode(k, file); } catch { /* fall back */ } }
+ return readWithOcr(k, file);
 }
 
 /* ---------- verification view ---------- */
@@ -619,16 +685,16 @@ async function runCheck(s) {
  const read = {}, l1 = [];
  for (const [k,n] of needDocs) {
   if (s.up?.[k]) {
-   if (sample) {
-    try { setStage(1, 'run', [...l1, ['', `Claude is reading the ${n}…`]]); read[k] = await readUpload(k, s.up[k]); }
-    catch (e) { read[k] = null; l1.push(['warn', `${n}: could not be read, typed details used instead`]); continue; }
-   } else { read[k] = null; l1.push(['', `${n}: uploaded. Sign in to Claude to read it automatically; typed details used.`]); continue; }
+   try { setStage(1, 'run', [...l1, ['', `Reading the ${n} with ${READER.label}…`]]); read[k] = await readDoc(k, s.up[k]); }
+   catch (e) { read[k] = null; l1.push(['warn', `${n}: could not be read, typed details used instead`]); continue; }
    if (read[k] === 'junk') { setStage(1, 'ret', [...l1, ['fail', `${n}: this file is not a ${n}`]]); skipFrom(2); return out('returned', 'Wrong document attached', { items:[`The file attached as ${n} is not that document. Please upload the correct one.`] }); }
+   if (read[k] === 'unreadable') { setStage(1, 'ret', [...l1, ['fail', `${n}: too blurry or dark to read`]]); skipFrom(2); return out('returned', 'Document could not be read', { items:[`The ${n} you uploaded is too blurry or dark to read. Please upload a clear photo or scan.`] }); }
+   read[k].by = READER.label;
   } else read[k] = s.docs[k] || null;
   const d = read[k]; if (!d) continue;
   const key = d.number || d.gstin || d.account || d.cin;
   const sure = (d.conf ?? 1) >= 0.6;
-  l1.push([sure ? '' : 'warn', `${n}: ${key}${sure ? '' : `, not clearly readable (${Math.round((d.conf||0)*100)}% sure)`}`]);
+  l1.push([sure ? '' : 'warn', `${n}: ${key || 'number not found'}${d.by ? ` (read by ${d.by})` : ''}${sure ? '' : `, not clearly readable (${Math.round((d.conf||0)*100)}% sure)`}`]);
   if (!sure) soft.push({ w:10, text:`${n} number not clearly readable` });
  }
  setStage(1, l1.some(x => x[0]==='warn') ? 'warn' : 'pass', l1);
@@ -830,13 +896,19 @@ renderDocs(); renderLists(); validateAll(); updateToc(); route();
 
 (async () => {
  const note = $('aiNote');
- if (!window.claude?.use) { note.textContent = 'Automatic document reading is off outside Claude. Every check still runs.'; $('docAi').textContent = 'Outside Claude, uploads are not read automatically; the typed details are checked.'; return; }
- const t = setTimeout(() => { if (!sample) note.textContent = 'Sign in to Claude to read uploaded documents automatically. Every check still runs.'; }, 8000);
- try { sample = await window.claude.use('sample'); } catch { sample = null; }
- clearTimeout(t);
- note.textContent = sample ? 'Claude reads uploaded documents automatically.' : 'Sign in to Claude to read uploaded documents automatically. Every check still runs.';
- $('docAi').textContent = sample ? 'Claude reads each upload and compares it with what you typed.' : 'Uploads are read by Claude only when you open this page signed in to Claude; otherwise the typed details are checked.';
- renderDocs();
+ const say = () => {
+  const t = { claude:'Claude reads each upload and compares it with what you typed.', cc:'Your Claude Code reads each upload and compares it with what you typed.', ocr:'Uploads are read in your browser (text recognition, nothing leaves this device) and compared with what you typed.' }[READER.kind];
+  note.textContent = 'Document reading: ' + READER.label + '.'; $('docAi').textContent = t; renderDocs();
+ };
+ say();
+ if (window.claude?.use) {
+  try { sample = await Promise.race([window.claude.use('sample'), sleep(8000).then(() => null)]); } catch { sample = null; }
+  if (sample) { READER = { kind:'claude', label:'Claude' }; return say(); }
+ }
+ if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+  try { const h = await fetch('/api/health').then(r => r.json()); if (h?.reader === 'claude-code') { READER = { kind:'cc', label:'Claude Code' }; return say(); } } catch {}
+ }
+ say();
 })();
 }
 </script>
