@@ -700,10 +700,12 @@ function askOtp(i, s) {
 
 /* ---------- pipeline ---------- */
 async function runCheck(s) {
- const f = s.form, flags = [], soft = [];
+ const f = s.form, flags = [], soft = [], ret = [], hard = [];
  const out = (status, reason, extra = {}) => ({ status, reason, flags, soft, score: Math.min(100, soft.reduce((a,b) => a + b.w, 0)), ...extra });
  const skipFrom = n => { for (let j = n; j < STAGES.length; j++) setStage(j, 'skip', []); };
+ const addRet = (reason, item) => ret.push({ reason, item });
 
+ // 1 form completeness
  setStage(0, 'run'); await pause();
  const missF = FIELDS.filter(k => !String(f[k] || '').trim());
  const needDocs = DOCS.filter(([k]) => k !== 'inc' || f.entity === 'company');
@@ -712,24 +714,24 @@ async function runCheck(s) {
  const l0 = [[missF.length ? 'warn' : '', missF.length ? `Missing: ${missF.map(k => LABELS[k]).join(', ')}` : 'All required fields filled'],
   [missD.length ? 'warn' : '', missD.length ? `Missing documents: ${missD.join(', ')}` : `All ${needDocs.length} required documents attached`]];
  if (junkD.length) l0.push(['fail', `Wrong file attached as: ${junkD.join(', ')}`]);
- if (missF.length >= 3 || missD.length >= 2 || junkD.length) {
-  setStage(0, 'ret', l0); skipFrom(1);
-  const items = [...missF.map(k => `Please add your ${LABELS[k]}.`), ...missD.map(n => `Please upload your ${n}.`), ...junkD.map(n => `The file attached as ${n} is not that document. Please upload the correct one.`)];
-  return out('returned', missF.length >= 3 ? `${missF.length} required fields missing` : junkD.length ? 'Wrong document attached' : `${missD.length} documents missing`, { items });
- }
- if (missF.length || missD.length) flags.push({ text:`Missing ${[...missF.map(k => LABELS[k]), ...missD].join(', ')}`, items:[...missF.map(k => `Your ${LABELS[k]}.`), ...missD.map(n => `A clear copy of your ${n}.`)] });
- setStage(0, missF.length || missD.length ? 'warn' : 'pass', l0);
+ const tooMuch = missF.length >= 3 || missD.length >= 2;
+ const missItems = [...missF.map(k => `Please add your ${LABELS[k]}.`), ...missD.map(n => `Please upload your ${n}.`)];
+ if (tooMuch) missItems.forEach(i => addRet(missF.length >= 3 ? `${missF.length} required fields missing` : `${missD.length} documents missing`, i));
+ else if (missItems.length) flags.push({ text:`Missing ${[...missF.map(k => LABELS[k]), ...missD].join(', ')}`, items:[...missF.map(k => `Your ${LABELS[k]}.`), ...missD.map(n => `A clear copy of your ${n}.`)], retItems: missItems });
+ junkD.forEach(n => addRet('Wrong document attached', `The file attached as ${n} is not that document. Please upload the correct one.`));
+ setStage(0, tooMuch || junkD.length ? 'ret' : missItems.length ? 'warn' : 'pass', l0);
 
+ // 2 read documents: read every file, collect every problem
  setStage(1, 'run'); await pause();
  const read = {}, l1 = [];
  for (const [k,n] of needDocs) {
   if (s.up?.[k]) {
    try { setStage(1, 'run', [...l1, ['', `Reading the ${n} with ${READER.label}…`]]); read[k] = await readDoc(k, s.up[k]); }
    catch (e) { read[k] = null; l1.push(['warn', `${n}: could not be read, typed details used instead`]); continue; }
-   if (read[k] === 'junk') { setStage(1, 'ret', [...l1, ['fail', `${n}: this file is not a ${n}`]]); skipFrom(2); return out('returned', 'Wrong document attached', { items:[`The file attached as ${n} is not that document. Please upload the correct one.`] }); }
-   if (read[k] === 'unreadable') { setStage(1, 'ret', [...l1, ['fail', `${n}: too blurry or dark to read`]]); skipFrom(2); return out('returned', 'Document could not be read', { items:[`The ${n} you uploaded is too blurry or dark to read. Please upload a clear photo or scan.`] }); }
+   if (read[k] === 'junk') { l1.push(['fail', `${n}: this file is not a ${n}`]); addRet('Wrong document attached', `The file attached as ${n} is not that document. Please upload the correct one.`); read[k] = null; continue; }
+   if (read[k] === 'unreadable') { l1.push(['fail', `${n}: too blurry or dark to read`]); addRet('Document could not be read', `The ${n} you uploaded is too blurry or dark to read. Please upload a clear photo or scan.`); read[k] = null; continue; }
    read[k].by = read[k].byOverride || READER.label; delete read[k].byOverride;
-  } else read[k] = s.docs[k] || null;
+  } else read[k] = (s.docs[k] && s.docs[k] !== 'junk') ? s.docs[k] : null;
   const d = read[k]; if (!d) continue;
   const key = d.number || d.gstin || d.account || d.cin;
   const sure = (d.conf ?? 1) >= 0.6;
@@ -737,44 +739,65 @@ async function runCheck(s) {
   if (!sure) soft.push({ id:'S6', w:10, text:`${n} number not clearly readable` });
  }
  for (const [n, doc, typed, docVal] of [['PAN','PAN card', f.pan, read.pan?.number], ['GSTIN','GST certificate', f.gstin, read.gst?.gstin], ['Account number','cancelled cheque', f.account, read.chq?.account]]) {
-  if (!docVal) continue;
+  if (!docVal || !typed) continue;
   if (typed !== docVal) { soft.push({ id:'S5', w:10, text:`${n} entered (${typed}) differs from the ${doc} (${docVal})` }); l1.push(['warn', `${n} entered (${typed}) does not match the ${doc} (${docVal})`]); }
   else l1.push(['', `${n} entered matches the ${doc}`]);
  }
- setStage(1, l1.some(x => x[0]==='warn') ? 'warn' : 'pass', l1);
+ if (!l1.length) l1.push(['', 'No documents to read']);
+ setStage(1, l1.some(x => x[0]==='fail') ? 'ret' : l1.some(x => x[0]==='warn') ? 'warn' : 'pass', l1);
 
+ // 3 formats (blank fields are reported as missing, not as wrong)
  setStage(2, 'run'); await pause();
  const panOk = RX.pan.test(f.pan), gstOk = gstValid(f.gstin), ifscOk = RX.ifsc.test(f.ifsc);
- const l2 = [[panOk?'':'fail', `PAN ${f.pan}: ${panOk ? 'valid' : 'wrong format'}`],
-  [gstOk?'':'fail', `GSTIN ${f.gstin}: ${gstOk ? 'valid, check digit correct' : RX.gst.test(f.gstin) ? 'check digit is wrong' : 'wrong format'}`],
-  [ifscOk?'':'fail', `IFSC ${f.ifsc}: ${ifscOk ? 'valid' : 'wrong format, 5th character must be 0'}`]];
- if (!panOk || !gstOk || !ifscOk) { setStage(2, 'fail', l2); skipFrom(3); return out('rejected', !panOk ? 'PAN is not valid' : !gstOk ? 'GSTIN is not valid' : 'IFSC is not valid', { hard: l2.filter(x => x[0]==='fail').map(x => x[1]) }); }
- setStage(2, 'pass', l2);
+ const fmt = (v, ok, label, bad) => !v ? ['', `${label}: not checked, missing`] : [ok ? '' : 'fail', `${label} ${v}: ${ok ? 'valid' : bad}`];
+ const l2 = [fmt(f.pan, panOk, 'PAN', 'wrong format'), fmt(f.gstin, gstOk, 'GSTIN', RX.gst.test(f.gstin) ? 'check digit is wrong' : 'wrong format'), fmt(f.ifsc, ifscOk, 'IFSC', 'wrong format, 5th character must be 0')];
+ if (f.pan && !panOk) hard.push({ reason:'PAN is not valid', text:`PAN ${f.pan} is not in a valid format` });
+ if (f.gstin && !gstOk) hard.push({ reason:'GSTIN is not valid', text:`GSTIN ${f.gstin} is not valid` });
+ if (f.ifsc && !ifscOk) hard.push({ reason:'IFSC is not valid', text:`IFSC ${f.ifsc} is not in a valid format` });
+ setStage(2, l2.some(x => x[0]==='fail') ? 'fail' : 'pass', l2);
 
+ // 4 PAN inside GSTIN
  setStage(3, 'run'); await pause();
- const inner = f.gstin.slice(2, 12);
- if (inner !== f.pan) {
-  skipFrom(4);
+ const inner = gstOk ? f.gstin.slice(2, 12) : '';
+ if (!panOk || !gstOk) setStage(3, 'skip', [['', 'Not checked: needs a valid PAN and GSTIN']]);
+ else if (inner !== f.pan) {
   const cardPan = read.pan?.number;
   const msg = cardPan === inner ? `Your PAN card and GST certificate both show PAN ${inner}, but you entered ${f.pan}. Please correct the PAN in your submission.`
    : cardPan === f.pan ? `Your PAN card shows ${f.pan}, but your GSTIN belongs to PAN ${inner}. Please upload the GST certificate for this PAN, or correct your GSTIN.`
    : `The PAN on your GST certificate (${inner}) does not match the PAN you entered (${f.pan}). Please upload the correct GST certificate or correct your PAN.`;
+  addRet('PAN does not match the GSTIN', msg);
   setStage(3, 'ret', [['fail', `GSTIN contains PAN ${inner}, but the PAN entered is ${f.pan}`]].concat(cardPan ? [[cardPan === inner ? 'fail' : '', `PAN card shows ${cardPan}`]] : []));
-  return out('returned', 'PAN does not match the GSTIN', { items:[msg] });
- }
- setStage(3, 'pass', [['', `GSTIN contains ${inner}, same as the PAN entered`]]);
+ } else setStage(3, 'pass', [['', `GSTIN contains ${inner}, same as the PAN entered`]]);
 
+ // 5 GST portal lookup
  setStage(4, 'run'); await pause();
  const g = s.mock?.gst || { status:'Active', months:24, filed:true };
- const l4 = [[g.status === 'Active' ? '' : 'fail', `Status: ${g.status}`]];
- if (g.status !== 'Active') { setStage(4, 'fail', l4); skipFrom(5); return out('rejected', `GSTIN is ${g.status.toLowerCase()}`, { hard:[`GSTIN is ${g.status.toLowerCase()} on the GST portal`] }); }
- l4.push([g.months < 6 ? 'warn' : '', `Registered ${g.months} months ago`]); if (g.months < 6) soft.push({ id:'S8', w:15, text:`GSTIN registered only ${g.months} months ago` });
- l4.push([g.filed ? '' : 'warn', g.filed ? 'Returns filed for the last 2 periods' : 'No returns filed for the last 2 periods']); if (!g.filed) soft.push({ id:'S7', w:15, text:'No GST returns in the last 2 periods' });
- const gState = STATES[f.gstin.slice(0,2)] || 'unknown';
- l4.push([gState === f.state ? '' : 'warn', gState === f.state ? `GSTIN state matches address (${f.state})` : `GSTIN state ${gState}, address state ${f.state}`]); if (gState !== f.state) soft.push({ id:'S3', w:15, text:`GSTIN is from ${gState}, address is in ${f.state}` });
- const pe = f.pan[3], want = ENT_CH[f.entity];
- l4.push([pe === want ? '' : 'warn', pe === want ? `PAN type matches a ${ENT_LABEL[f.entity]}` : `PAN type is ${ENT_NAME[pe] || 'other'}, form says ${ENT_LABEL[f.entity]}`]); if (pe !== want) soft.push({ id:'S4', w:15, text:`PAN belongs to ${ENT_NAME[pe] === 'individual' ? 'an individual' : 'a ' + (ENT_NAME[pe] || 'other entity')}, form says ${ENT_LABEL[f.entity]}` });
- setStage(4, l4.some(x => x[0]==='warn') ? 'warn' : 'pass', l4);
+ if (!gstOk) setStage(4, 'skip', [['', 'Not checked: needs a valid GSTIN']]);
+ else {
+  const l4 = [[g.status === 'Active' ? '' : 'fail', `Status: ${g.status}`]];
+  if (g.status !== 'Active') hard.push({ reason:`GSTIN is ${g.status.toLowerCase()}`, text:`GSTIN is ${g.status.toLowerCase()} on the GST portal` });
+  l4.push([g.months < 6 ? 'warn' : '', `Registered ${g.months} months ago`]); if (g.months < 6) soft.push({ id:'S8', w:15, text:`GSTIN registered only ${g.months} months ago` });
+  l4.push([g.filed ? '' : 'warn', g.filed ? 'Returns filed for the last 2 periods' : 'No returns filed for the last 2 periods']); if (!g.filed) soft.push({ id:'S7', w:15, text:'No GST returns in the last 2 periods' });
+  const gState = STATES[f.gstin.slice(0,2)] || 'unknown';
+  if (f.state) { l4.push([gState === f.state ? '' : 'warn', gState === f.state ? `GSTIN state matches address (${f.state})` : `GSTIN state ${gState}, address state ${f.state}`]); if (gState !== f.state) soft.push({ id:'S3', w:15, text:`GSTIN is from ${gState}, address is in ${f.state}` }); }
+  if (panOk && f.entity) { const pe = f.pan[3], want = ENT_CH[f.entity];
+   l4.push([pe === want ? '' : 'warn', pe === want ? `PAN type matches a ${ENT_LABEL[f.entity]}` : `PAN type is ${ENT_NAME[pe] || 'other'}, form says ${ENT_LABEL[f.entity]}`]); if (pe !== want) soft.push({ id:'S4', w:15, text:`PAN belongs to ${ENT_NAME[pe] === 'individual' ? 'an individual' : 'a ' + (ENT_NAME[pe] || 'other entity')}, form says ${ENT_LABEL[f.entity]}` }); }
+  setStage(4, l4.some(x => x[0]==='fail') ? 'fail' : l4.some(x => x[0]==='warn') ? 'warn' : 'pass', l4);
+ }
+
+ // stop before the steps that need the vendor (payment, OTP) if the outcome is already decided
+ if (hard.length || ret.length) {
+  const why = hard.length ? 'Not run: the submission is already rejected' : 'Runs after the vendor fixes the items above';
+  setStage(5, 'skip', [['', why]]); setStage(6, 'skip', [['', why]]);
+  setStage(7, 'run'); await pause();
+  const dup = (f.pan || f.gstin || f.account) && registry().find(r => (f.pan && r.pan === f.pan) || (f.gstin && r.gstin === f.gstin) || (f.account && r.account === f.account));
+  const internal = dup ? [`PAN, GSTIN or bank account already belongs to ${dup.name}`] : [];
+  setStage(7, dup ? 'fail' : 'pass', [[dup ? 'fail' : '', dup ? `Matches ${dup.name}, already onboarded (internal check, not shown to the vendor)` : 'No match with onboarded vendors'], ['', 'AI risk review runs once the submission is complete']]);
+  if (hard.length || dup) return out('rejected', hard[0]?.reason || 'Already used by an onboarded vendor', { hard: hard.map(h => h.text), internal, silent: !hard.length });
+  const items = [...ret.map(r => r.item), ...flags.flatMap(x => x.retItems || [])];
+  const reasons = [...new Set(ret.map(r => r.reason))];
+  return out('returned', reasons.length === 1 ? reasons[0] : `${items.length} things to fix`, { items, flags: [] });
+ }
 
  setStage(5, 'run', [['', 'Waiting for the vendor to pay ₹1 from the account']]);
  const pay = await askRpd(5, s);
@@ -798,7 +821,7 @@ async function runCheck(s) {
 
  setStage(7, 'run'); await pause();
  const dup = registry().find(r => r.pan === f.pan || r.gstin === f.gstin || r.account === f.account);
- if (dup) { setStage(7, 'fail', [['fail', `Matches ${dup.name}, already onboarded (internal check, not shown to the vendor)`]]); return out('rejected', 'Already used by an onboarded vendor', { hard:[`PAN, GSTIN or bank account already belongs to ${dup.name}`], silent:true }); }
+ if (dup) { setStage(7, 'fail', [['fail', `Matches ${dup.name}, already onboarded (internal check, not shown to the vendor)`]]); return out('rejected', 'Already used by an onboarded vendor', { hard: [], internal:[`PAN, GSTIN or bank account already belongs to ${dup.name}`], silent:true }); }
  const baseScore = Math.min(100, soft.reduce((a,b) => a + b.w, 0));
  const l7 = [['', 'No match with onboarded vendors'], ['', `Fixed-rule risk score ${baseScore}`]];
  let aiNote = null;
@@ -837,7 +860,7 @@ function vendorEmail(f, r) {
  }
  if (r.silent) return hi + `We are unable to onboard ${f.legalName} because we could not verify the details provided. If you think this is a mistake, reply to this email with supporting documents.` + bye;
  const why = [...(r.hard || []), ...r.soft.filter(x => !x.ai).map(x => x.text.replace(/ \(AI weight.*\)$/, ''))];
- return hi + `We are unable to onboard ${f.legalName}. Reason: ${r.reason.toLowerCase()}.` + (why.length ? list(why) : '') + `\n\nIf you think this is a mistake, reply to this email with supporting documents.` + bye;
+ return hi + `We are unable to onboard ${f.legalName}. Reason: ${r.reason}.` + (why.length ? list(why) : '') + `\n\nIf you think this is a mistake, reply to this email with supporting documents.` + bye;
 }
 function reviewEmail(run, act) {
  const f = run.form, hi = `Hi ${f.signatory || 'team'},\n\n`, bye = `\n\nRegards,\nVendor onboarding team`;
@@ -849,6 +872,7 @@ function reviewEmail(run, act) {
 function reasonsOf(r) {
  const list = [];
  (r.hard || []).forEach(t => list.push([t, 'Must pass']));
+ (r.internal || []).forEach(t => list.push([t, 'Internal']));
  (r.items || []).forEach(t => list.push([t, 'To fix']));
  r.flags.forEach(x => list.push([x.text, 'Missing']));
  r.soft.forEach(x => list.push([x.text, '+' + x.w]));
