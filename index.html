@@ -322,7 +322,7 @@ legend+p{clear:both;color:var(--mute);font-size:15px;margin-bottom:18px}
   <div class="sheet"><h2>Order of checks</h2><ol id="orderList"></ol></div>
   <div class="sheet"><h2>Status</h2><table class="rtbl"><tbody>
    <tr><td><span class="pill approved">Approved</span><p class="small mute" style="margin-top:6px">Complete, every must-pass check passed, risk score below 30.</p></td><td></td></tr>
-   <tr><td><span class="pill returned">Pending, waiting on vendor</span><p class="small mute" style="margin-top:6px">3 or more fields or 2 or more documents missing, a wrong document, or the PAN inside the GSTIN is different.</p></td><td></td></tr>
+   <tr><td><span class="pill returned">Pending, waiting on vendor</span><p class="small mute" style="margin-top:6px">3 or more fields or 2 or more documents missing, a wrong or unreadable document, a typed PAN, GSTIN or account number that doesn't match its document, or the PAN inside the GSTIN is different.</p></td><td></td></tr>
    <tr><td><span class="pill rejected">Rejected</span><p class="small mute" style="margin-top:6px">Any must-pass check fails, or risk score 61 or more.</p></td><td></td></tr>
    <tr><td><span class="pill pending">Pending, waiting on reviewer</span><p class="small mute" style="margin-top:6px">1 or 2 missing items, or risk score 30 to 60.</p></td><td></td></tr>
   </tbody></table></div>
@@ -361,7 +361,7 @@ const ENT_NAME = { C: 'company', P: 'individual', F: 'firm' };
 const ENT_LABEL = { company:'private limited company', proprietor:'sole proprietorship', partnership:'partnership firm', llp:'LLP' };
 
 const HARD = [['PAN is in the right format'],['GSTIN is in the right format and its check digit is correct'],['IFSC is in the right format'],['PAN, GSTIN and bank account are not already used by an onboarded vendor'],['Aadhaar OTP is not entered wrong 3 times'],['GSTIN is not cancelled or suspended on the GST portal']];
-const SOFT = [['Bank account name less than 50% like the business name',30],['Bank account name 50% to 80% like the business name',15],['Aadhaar name differs from the signatory name',20],['GSTIN state differs from the address state',15],['PAN type differs from the business type',15],['A typed number differs from the document, each',10],['Vendor paid the ₹1 from a different account than the one entered',10],['Document reading not sure of a key number',10],['No GST returns filed in the last 2 periods',15],['GSTIN registered less than 6 months ago',15]];
+const SOFT = [['Bank account name less than 50% like the business name',30],['Bank account name 50% to 80% like the business name',15],['Aadhaar name differs from the signatory name',20],['GSTIN state differs from the address state',15],['PAN type differs from the business type',15],['A typed number differs from the document, each (also sent back to the vendor to confirm)',10],['Vendor paid the ₹1 from a different account than the one entered',10],['Document reading not sure of a key number',10],['No GST returns filed in the last 2 periods',15],['GSTIN registered less than 6 months ago',15]];
 $('hardRules').innerHTML = HARD.map(([t]) => `<tr><td>${t}</td><td></td></tr>`).join('');
 $('softRules').innerHTML = SOFT.map(([t,w]) => `<tr><td>${t}</td><td>+${w}</td></tr>`).join('');
 
@@ -408,7 +408,7 @@ add('E11','Must-pass check fails','GSTIN cancelled','Rejected','GST portal retur
 add('E12','Details that do not match','Bank name unrelated','Pending, waiting on reviewer','Penny drop returns AK Traders (+30).',{ name:'Golden Spice Exports Pvt Ltd', pan:P.golden, sign:'Farhan Ali', holder:'AK Traders' });
 add('E13','Details that do not match','Aadhaar name and state differ','Pending, waiting on reviewer','Aadhaar name (+20) and GSTIN state (+15).',{ name:'Apex Lab Supplies Pvt Ltd', pan:P.apex, sign:'Deepak Gupta', state:'Delhi', gstState:'07' }, s => { s.mock.aadhaarName='Mohan Lal'; s.form.state='Haryana'; s.form.address='Sector 18, Gurugram, Haryana'; });
 add('E14','Details that do not match','PAN says individual, form says company','Pending, waiting on reviewer','PAN type (+15) and a 3 month old GSTIN (+15).',{ name:'Sun Solar Installers Pvt Ltd', pan:'AARPS8802Y', sign:'Suresh Iyer', state:'Tamil Nadu' }, s => { s.mock.gst.months=3; });
-add('E15','Details that do not match','Typed account differs from cheque','Approved','One typed number differs (+10).',{ name:'Metro Stationers Pvt Ltd', pan:P.metro, sign:'Anita Joseph' }, s => { s.form.account = s.form.account.slice(0,-2)+'19'; });
+add('E15','Details that do not match','Typed account differs from cheque','Pending, waiting on vendor','The account typed differs from the cheque, so the vendor must confirm which account to pay.',{ name:'Metro Stationers Pvt Ltd', pan:P.metro, sign:'Anita Joseph' }, s => { s.form.account = s.form.account.slice(0,-2)+'19'; });
 add('E16','Details that do not match','Blurry PAN card','Approved','PAN number not clearly readable (+10).',{ name:'Riverside Caterers Pvt Ltd', pan:'AACCR5517M', sign:'Joseph Mathew' }, s => { s.docs.pan.conf=0.45; });
 add('E17','Risky GST history','New GSTIN, no returns filed','Pending, waiting on reviewer','New GSTIN (+15) and no returns (+15).',{ name:'Freshmart Agro Pvt Ltd', pan:'AAGCF2093K', sign:'Lokesh Reddy' }, s => { s.mock.gst.months=2; s.mock.gst.filed=false; });
 add('E19','Needs judgment (AI review)','Free email, slightly different bank name','Approved by rules; AI may send to review','Rules see only a 70% bank name match (+15). An AI reviewer should also notice a gmail address for a company.',{ name:'Sunrise Packaging Pvt Ltd', pan:'AAKCS6613H', sign:'Vivek Saxena', state:'Uttar Pradesh', email:'sunrisepackaging.accounts@gmail.com', holder:'Sunrise Pack Solutions' });
@@ -740,7 +740,14 @@ async function runCheck(s) {
  }
  for (const [n, doc, typed, docVal] of [['PAN','PAN card', f.pan, read.pan?.number], ['GSTIN','GST certificate', f.gstin, read.gst?.gstin], ['Account number','cancelled cheque', f.account, read.chq?.account]]) {
   if (!docVal || !typed) continue;
-  if (typed !== docVal) { soft.push({ id:'S5', w:10, text:`${n} entered (${typed}) differs from the ${doc} (${docVal})` }); l1.push(['warn', `${n} entered (${typed}) does not match the ${doc} (${docVal})`]); }
+  if (typed !== docVal) {
+   soft.push({ id:'S5', w:10, text:`${n} entered (${typed}) differs from the ${doc} (${docVal})` });
+   l1.push(['warn', `${n} entered (${typed}) does not match the ${doc} (${docVal})`]);
+   const ask = { PAN:`The PAN on your PAN card (${docVal}) does not match the PAN you entered (${typed}). Please correct the PAN or upload the right PAN card.`,
+    GSTIN:`The GSTIN on your GST certificate (${docVal}) does not match the GSTIN you entered (${typed}). Please upload the GST certificate for this GSTIN, or correct the GSTIN.`,
+    'Account number':`The account number on your cancelled cheque (${docVal}) does not match the one you entered (${typed}). Please confirm which account payments should go to and upload that account's cancelled cheque.` }[n];
+   ret.push({ reason:`${n} does not match the ${doc}`, item: ask, field: n });
+  }
   else l1.push(['', `${n} entered matches the ${doc}`]);
  }
  if (!l1.length) l1.push(['', 'No documents to read']);
@@ -765,6 +772,7 @@ async function runCheck(s) {
   const msg = cardPan === inner ? `Your PAN card and GST certificate both show PAN ${inner}, but you entered ${f.pan}. Please correct the PAN in your submission.`
    : cardPan === f.pan ? `Your PAN card shows ${f.pan}, but your GSTIN belongs to PAN ${inner}. Please upload the GST certificate for this PAN, or correct your GSTIN.`
    : `The PAN on your GST certificate (${inner}) does not match the PAN you entered (${f.pan}). Please upload the correct GST certificate or correct your PAN.`;
+  for (let i = ret.length - 1; i >= 0; i--) if (ret[i].field === 'PAN') ret.splice(i, 1);
   addRet('PAN does not match the GSTIN', msg);
   setStage(3, 'ret', [['fail', `GSTIN contains PAN ${inner}, but the PAN entered is ${f.pan}`]].concat(cardPan ? [[cardPan === inner ? 'fail' : '', `PAN card shows ${cardPan}`]] : []));
  } else setStage(3, 'pass', [['', `GSTIN contains ${inner}, same as the PAN entered`]]);

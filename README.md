@@ -2,7 +2,7 @@
 
 Zamp AI Solutions Analyst case study, PS-2 (vendor onboarding). Built by Saif Siddiqui.
 
-**Live tool:** https://saif-py.github.io/vendor-onboarding
+**Live tool:** https://saif-py.github.io/vendor-onboarding/#queue
 
 Opens in any browser, no sign-in needed. Use the tabs at the top to move between Register vendor, Review queue, All submissions and How checks work.
 
@@ -17,7 +17,7 @@ A vendor submission goes in. The process runs every check, shows each step live,
 | Status | When |
 | --- | --- |
 | Approved | Complete, every must-pass check passed, risk score below 30 |
-| Pending, waiting on vendor | 3 or more fields or 2 or more documents missing, a wrong or unreadable document, the PAN inside the GSTIN differs, or the bank check was not completed. The vendor gets a list of exactly what to fix |
+| Pending, waiting on vendor | 3 or more fields or 2 or more documents missing, a wrong or unreadable document, a typed PAN, GSTIN or account number doesn't match its document, the PAN inside the GSTIN differs, or the bank check was not completed. The vendor gets a list of exactly what to fix |
 | Pending, waiting on reviewer | 1 or 2 missing items, or risk score 30 to 60. A person approves, rejects or asks for more information, and each choice sends the vendor an email |
 | Rejected | Any must-pass check fails, or risk score 61 or more |
 
@@ -58,7 +58,7 @@ A vendor submission goes in. The process runs every check, shows each step live,
 | Aadhaar name differs from the signatory | +20 |
 | GSTIN state differs from the address state | +15 |
 | PAN type differs from the business type | +15 |
-| A typed number differs from the document, each | +10 |
+| A typed number differs from the document, each (also sent back to the vendor to confirm) | +10 |
 | Vendor paid the ₹1 from a different account than the one entered | +10 |
 | Document number not clearly readable | +10 |
 | No GST returns filed in the last 2 periods | +15 |
@@ -98,7 +98,7 @@ Inside Claude, Claude can also rewrite the vendor email to be clearer.
 | --- | --- |
 | Should be approved | Clean company, proprietor with a business account, proprietor with a personal account, partnership, company with a small flag |
 | Missing information | 2 fields missing, 4 fields missing, GST certificate missing, wrong cheque photo |
-| Details that do not match | PAN not in GSTIN, bank name unrelated, Aadhaar name and state differ, PAN type differs, typed account differs, blurry PAN card |
+| Details that do not match | PAN not in GSTIN, bank name unrelated, Aadhaar name and state differ, PAN type differs, typed account differs from the cheque, blurry PAN card |
 | Must-pass check fails | Bad PAN, bad GSTIN check digit, bad IFSC, duplicate bank account, OTP wrong 3 times, cancelled GSTIN |
 | Risky GST history | New GSTIN with no returns, several red flags |
 | Needs judgment (AI review) | Free email with a slightly different bank name, branch in a neighbouring state |
