@@ -1,4 +1,4 @@
-// Runs the vendor onboarding checker locally and lets your own Claude Code read uploaded documents.
+// Runs the vendor onboarding checker locally and lets your own Claude Code read uploaded documents and do the AI risk review.
 // Needs Node 18+ and Claude Code installed and signed in (the `claude` command).
 // Start: node server.js   then open http://localhost:3000
 const http = require('http');
@@ -28,7 +28,7 @@ function readBody(req) {
 function askClaude(dir, file, prompt) {
   return new Promise((res, rej) => {
     const args = ['-p', `Read the file ./${file} with the Read tool. ${prompt}`, '--output-format', 'json', '--allowedTools', 'Read'];
-    execFile('claude', args, { cwd: dir, timeout: 120000, maxBuffer: 10e6 }, (err, stdout) => {
+    const child = execFile('claude', args, { cwd: dir, timeout: 120000, maxBuffer: 10e6 }, (err, stdout) => {
       if (err) return rej(err);
       try {
         const outer = JSON.parse(stdout);
@@ -38,6 +38,7 @@ function askClaude(dir, file, prompt) {
         res(JSON.parse(m[0]));
       } catch (e) { rej(e); }
     });
+    child.stdin.end();
   });
 }
 
@@ -48,6 +49,22 @@ const server = http.createServer(async (req, res) => {
     if (claudeReady === null) claudeReady = await hasClaude();
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ ok: true, reader: claudeReady ? 'claude-code' : 'none' }));
+  }
+  if (url.pathname === '/api/ask' && req.method === 'POST') {
+    try {
+      const body = JSON.parse(await readBody(req));
+      if (typeof body.prompt !== 'string') throw new Error('bad request');
+      const out = await new Promise((ok, fail) => execFile('claude', ['-p', body.prompt.slice(0, 12000), '--output-format', 'json'], { cwd: os.tmpdir(), timeout: 120000, maxBuffer: 10e6 }, (err, stdout) => {
+        if (err) return fail(err);
+        try { const m = String(JSON.parse(stdout).result || '').match(/\{[\s\S]*\}/); if (!m) return fail(new Error('no JSON in reply')); ok(JSON.parse(m[0])); } catch (e) { fail(e); }
+      }).stdin.end());
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(out));
+    } catch (e) {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: String(e.message || e) }));
+    }
+    return;
   }
   if (url.pathname === '/api/read' && req.method === 'POST') {
     let dir;

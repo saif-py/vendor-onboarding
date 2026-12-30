@@ -4,8 +4,7 @@ A vendor fills in a registration form with business, GST, bank and signatory det
 
 ## Open it
 
-- **Live link:** open `index.html` from GitHub Pages. Everything works in any browser on the link 
-https://saif-py.github.io/vendor-onboarding/.
+- **Live link:** open `index.html` from GitHub Pages. Everything works in any browser.
 - **Locally with Claude Code:** see below.
 
 ## How documents are read
@@ -16,7 +15,11 @@ https://saif-py.github.io/vendor-onboarding/.
 | Locally with `node server.js` and Claude Code installed | Your own Claude Code |
 | Any other browser (GitHub Pages) | Text recognition in the browser. Nothing leaves the device |
 
-Reading only pulls out numbers and names (PAN, GSTIN, account number, IFSC, CIN). Fixed rules make every approve, pending or reject decision.
+Reading only pulls out numbers and names (PAN, GSTIN, account number, IFSC, CIN).
+
+## AI risk review
+
+When Claude or Claude Code is available, an AI reviewer looks at the whole submission after the fixed rules. It can move each risk weight between half and one and a half times its rule weight (for example, lower a bank name flag when it is clearly the same business), and add up to 15 points for a pattern no rule covers (for example, a free email domain for a company). Every change shows its reason. It cannot change must-pass checks or the approve and reject thresholds. On the public link, fixed weights are used.
 
 ## Run with your Claude Code
 

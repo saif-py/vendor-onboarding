@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vendor onboarding checker</title>
+<meta name="claude:search" content="Vetted, a vendor registration and verification portal for Indian businesses. A vendor fills a registration form with business, GST, bank and signatory details and uploads documents. The system checks PAN and GSTIN, looks up GST status, runs a ₹1 UPI reverse penny drop and Aadhaar OTP (simulated), scores risk and approves, rejects, returns or sends the vendor to a review queue. Similar to a KYB or vendor KYC onboarding tool.">
+<style>@font-face{font-family:"Public Sans";font-weight:400;font-style:normal;font-display:swap;src:url(fonts/public-sans-latin-400-normal.woff2) format("woff2")}@font-face{font-family:"Public Sans";font-weight:500;font-style:normal;font-display:swap;src:url(fonts/public-sans-latin-500-normal.woff2) format("woff2")}@font-face{font-family:"Public Sans";font-weight:600;font-style:normal;font-display:swap;src:url(fonts/public-sans-latin-600-normal.woff2) format("woff2")}@font-face{font-family:"Public Sans";font-weight:700;font-style:normal;font-display:swap;src:url(fonts/public-sans-latin-700-normal.woff2) format("woff2")}</style>
+<style>
+:root{
+ color-scheme:light dark;
+ --page:light-dark(#eef1f5,#0f1620);
+ --sheet:light-dark(#ffffff,#17202c);
+ --ink:light-dark(#14213d,#e6ebf2);
+ --mute:light-dark(#56627a,#9aa6b8);
+ --line:light-dark(#d5dbe4,#2a3646);
+ --field:light-dark(#ffffff,#101823);
+ --brand:light-dark(#0f6e5c,#4cc3a5);
+ --brand-ink:light-dark(#ffffff,#06231c);
+ --brand-soft:light-dark(#e2f1ed,#143a32);
+ --ok:light-dark(#0f6e5c,#4cc3a5);
+ --warn:light-dark(#8a5300,#f0b24f);
+ --warn-soft:light-dark(#fdf1dc,#3a2b10);
+ --bad:light-dark(#b42318,#ff8a80);
+ --bad-soft:light-dark(#fde7e5,#3d1916);
+ --ret:light-dark(#5b3fa8,#b7a3f5);
+ --ret-soft:light-dark(#eee9fb,#2a2145);
+}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:80px}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 "Public Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.2;font-weight:700}
+p{margin:0}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 18px;border-radius:6px;border:1px solid var(--line);background:var(--sheet);cursor:pointer;font-weight:600}
+button:disabled{opacity:.55;cursor:default}
+.btn-primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.btn-quiet{border-color:transparent;background:transparent;color:var(--brand)}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--brand) 55%,transparent);outline-offset:2px}
+[hidden]{display:none!important}
+.mute{color:var(--mute)}
+.small{font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{position:sticky;top:0;z-index:5;background:var(--sheet);border-bottom:1px solid var(--line)}
+.top-in{max-width:1180px;margin:0 auto;padding:0 20px;display:flex;align-items:center;gap:28px;min-height:64px;flex-wrap:wrap}
+.mark{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px;letter-spacing:-.01em}
+.mark svg{flex:none}
+.mark span.org{font-weight:400;color:var(--mute);font-size:15px}
+.nav{display:flex;gap:4px;margin-inline-start:auto;flex-wrap:wrap}
+.nav a{color:var(--mute);text-decoration:none;font-weight:600;font-size:15px;padding:10px 12px;border-radius:6px}
+.nav a[aria-current=page]{color:var(--ink);background:var(--page)}
+.nav a .count{display:inline-block;min-width:22px;padding:0 6px;margin-inline-start:6px;border-radius:11px;background:var(--warn-soft);color:var(--warn);font-size:13px;text-align:center}
+</style>
+<header class="top"><div class="top-in">
+ <div class="mark"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="6" fill="var(--brand)"/><path d="M8 14.5l4 4 8-9" fill="none" stroke="var(--brand-ink)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Vetted <span class="org">Vendor onboarding</span></div>
+ <nav class="nav" aria-label="Main">
+  <a href="#register" data-view="register">Register vendor</a>
+  <a href="#queue" data-view="queue">Review queue<span class="count" id="navCount" hidden></span></a>
+  <a href="#history" data-view="history">All submissions</a>
+  <a href="#rules" data-view="rules">How checks work</a>
+ </nav>
+</div></header>
+
+<style>
+.page{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
+.page-head{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:end;justify-content:space-between;margin-bottom:22px}
+.page-head h1{font-size:clamp(26px,3.2vw,34px);letter-spacing:-.015em}
+.page-head p{margin-top:6px;color:var(--mute);max-width:62ch}
+.testbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--sheet);border:1px solid var(--line);border-radius:8px;padding:8px 8px 8px 14px}
+.testbar label{font-size:14px;color:var(--mute);font-weight:600}
+.testbar select{min-height:40px;border:1px solid var(--line);border-radius:6px;background:var(--field);padding:0 10px;max-width:320px}
+.testnote{font-size:14px;color:var(--mute);margin:-10px 0 20px}
+.testnote b{color:var(--ink)}
+
+.reg{display:grid;grid-template-columns:220px minmax(0,1fr);gap:32px;align-items:start}
+@media(max-width:900px){.reg{grid-template-columns:minmax(0,1fr)}.toc{display:none}}
+.toc{position:sticky;top:96px}
+.toc ol{list-style:none;margin:0;padding:0;counter-reset:s}
+.toc li{counter-increment:s}
+.toc a{display:flex;gap:10px;align-items:center;padding:9px 10px;border-radius:6px;color:var(--mute);text-decoration:none;font-weight:600;font-size:15px}
+.toc a::before{content:counter(s);display:grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--line);font-size:13px;flex:none}
+.toc a.done{color:var(--ink)}
+.toc a.done::before{content:"✓";background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.toc .ai{margin-top:20px;font-size:13px;color:var(--mute);padding:0 10px}
+
+.sheet{background:var(--sheet);border:1px solid var(--line);border-radius:10px}
+fieldset{border:0;margin:0;padding:26px 28px;border-top:1px solid var(--line)}
+fieldset:first-of-type{border-top:0}
+legend{float:left;width:100%;padding:0;font-size:19px;font-weight:700;margin-bottom:4px}
+legend+p{clear:both;color:var(--mute);font-size:15px;margin-bottom:18px}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 20px}
+.row .full{grid-column:1/-1}
+@media(max-width:620px){.row{grid-template-columns:minmax(0,1fr)}fieldset{padding:22px 18px}}
+.f label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
+.f input,.f select{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--field)}
+.f input:focus,.f select:focus{border-color:var(--brand)}
+.f .hint{font-size:13px;color:var(--mute);margin-top:5px}
+.f .hint.err{color:var(--bad)}
+.f .hint.okh{color:var(--ok)}
+.f input.mono{letter-spacing:.06em;text-transform:uppercase}
+.f.invalid input{border-color:var(--bad)}
+
+.docs{display:grid;gap:12px}
+.doc{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:14px;align-items:center;border:1.5px dashed var(--line);border-radius:8px;padding:14px 16px}
+.doc.has{border-style:solid}
+.doc.bad{border-color:var(--bad);border-style:solid}
+.doc .ic{width:40px;height:48px;border-radius:4px;background:var(--page);display:grid;place-items:center;color:var(--mute)}
+.doc.has .ic{background:var(--brand-soft);color:var(--brand)}
+.doc.bad .ic{background:var(--bad-soft);color:var(--bad)}
+.doc .t{font-weight:600}
+.doc .s{font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.doc .acts{display:flex;gap:6px;align-items:center}
+.doc .acts label{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:6px;font-weight:600;font-size:14px;cursor:pointer;background:var(--sheet)}
+.doc .acts label:focus-within{outline:3px solid color-mix(in srgb,var(--brand) 55%,transparent)}
+.doc .acts input{position:absolute;opacity:0;width:1px;height:1px}
+.doc .acts button{min-height:40px;font-size:14px;padding:0 12px}
+.doc details{grid-column:2/-1;font-size:14px}
+.doc summary{cursor:pointer;color:var(--brand);font-weight:600;width:max-content}
+.doc dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:8px 0 0}
+.doc dt{color:var(--mute)}.doc dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:620px){.doc{grid-template-columns:40px minmax(0,1fr)}.doc .acts{grid-column:1/-1}}
+
+.consent{display:flex;gap:12px;align-items:flex-start;font-size:15px}
+.consent input{width:20px;height:20px;margin-top:2px;accent-color:var(--brand);flex:none}
+.submit{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:22px 28px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--page) 55%,var(--sheet));border-radius:0 0 10px 10px}
+.submit .msg{font-size:14px;color:var(--bad)}
+</style>
+
+<main>
+<!-- ============ REGISTER ============ -->
+<section class="page" id="v-register">
+ <div class="page-head">
+  <div><h1>Register a new vendor</h1><p>Fill in the vendor's business, tax and bank details and attach their documents. Checks run as soon as you submit.</p></div>
+  <div class="testbar">
+   <label for="testPick">Fill with test vendor</label>
+   <select id="testPick"><option value="">Choose…</option></select>
+   <button type="button" class="btn-quiet" id="clearBtn">Clear</button>
+  </div>
+ </div>
+ <p class="testnote" id="testNote" hidden></p>
+
+ <div class="reg">
+  <nav class="toc" aria-label="Form sections"><ol>
+   <li><a href="#s-business" data-sec="business">Business details</a></li>
+   <li><a href="#s-tax" data-sec="tax">Tax registration</a></li>
+   <li><a href="#s-bank" data-sec="bank">Bank account</a></li>
+   <li><a href="#s-sign" data-sec="sign">Authorised signatory</a></li>
+   <li><a href="#s-docs" data-sec="docs">Documents</a></li>
+  </ol><p class="ai" id="aiNote">Checking document reading…</p></nav>
+
+  <form class="sheet" id="form" autocomplete="off" novalidate>
+   <fieldset id="s-business"><legend>Business details</legend><p>As written on the vendor's registration documents.</p>
+    <div class="row">
+     <div class="f full"><label for="legalName">Legal business name</label><input id="legalName" placeholder="Sharma Logistics Pvt Ltd"></div>
+     <div class="f"><label for="entity">Type of business</label><select id="entity"><option value="">Select</option><option value="company">Private limited company</option><option value="proprietor">Sole proprietorship</option><option value="partnership">Partnership firm</option><option value="llp">LLP</option></select></div>
+     <div class="f"><label for="state">State</label><select id="state"></select></div>
+     <div class="f full"><label for="address">Registered address</label><input id="address" placeholder="Building, street, city, PIN"></div>
+    </div>
+   </fieldset>
+
+   <fieldset id="s-tax"><legend>Tax registration</legend><p>The PAN must be the one inside the GSTIN.</p>
+    <div class="row">
+     <div class="f"><label for="pan">PAN</label><input id="pan" class="mono" maxlength="10" placeholder="AAACS4821K"><p class="hint" data-for="pan">10 characters, for example AAACS4821K</p></div>
+     <div class="f"><label for="gstin">GSTIN</label><input id="gstin" class="mono" maxlength="15" placeholder="36AAACS4821K1Z5"><p class="hint" data-for="gstin">15 characters, starts with the state code</p></div>
+    </div>
+   </fieldset>
+
+   <fieldset id="s-bank"><legend>Bank account</legend><p>Payments go here. To prove the vendor owns this account, they pay ₹1 from it by UPI. It is refunded automatically.</p>
+    <div class="row">
+     <div class="f"><label for="account">Account number</label><input id="account" inputmode="numeric"></div>
+     <div class="f"><label for="ifsc">IFSC</label><input id="ifsc" class="mono" maxlength="11" placeholder="HDFC0001234"><p class="hint" data-for="ifsc">11 characters, 5th is always 0</p></div>
+    </div>
+   </fieldset>
+
+   <fieldset id="s-sign"><legend>Authorised signatory</legend><p>The person who can sign for the business. They confirm with an OTP on their Aadhaar-linked mobile.</p>
+    <div class="row">
+     <div class="f"><label for="signatory">Full name</label><input id="signatory"></div>
+     <div class="f"><label for="aadhaar">Aadhaar number</label><input id="aadhaar" inputmode="numeric" maxlength="12"></div>
+     <div class="f"><label for="email">Work email</label><input id="email" type="email"></div>
+     <div class="f"><label for="mobile">Mobile number</label><input id="mobile" inputmode="numeric" maxlength="10"></div>
+    </div>
+   </fieldset>
+
+   <fieldset id="s-docs"><legend>Documents</legend><p>PDF, JPG or PNG. The incorporation certificate is needed only for companies. <span id="docAi"></span></p>
+    <div class="docs" id="docs"></div>
+   </fieldset>
+
+   <fieldset><div class="consent"><input type="checkbox" id="consent" checked><label for="consent">The vendor agrees to PAN, GST, bank and Aadhaar verification for onboarding.</label></div></fieldset>
+
+   <div class="submit"><button type="submit" class="btn-primary" id="runBtn">Submit for verification</button><span class="msg" id="formMsg" aria-live="polite"></span></div>
+  </form>
+ </div>
+</section>
+
+<style>
+.ver{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);gap:24px;align-items:start}
+@media(max-width:960px){.ver{grid-template-columns:minmax(0,1fr)}}
+.steps{list-style:none;margin:0;padding:8px 0}
+.step{display:grid;grid-template-columns:28px minmax(0,1fr);gap:14px;padding:14px 24px;position:relative}
+.step::after{content:"";position:absolute;left:37px;top:44px;bottom:-14px;width:2px;background:var(--line)}
+.step:last-child::after{display:none}
+.dot{width:28px;height:28px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:14px;font-weight:700;background:var(--sheet);position:relative;z-index:1;color:var(--mute)}
+.step.run .dot{border-color:var(--brand);border-top-color:transparent;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.step.pass .dot{background:var(--ok);border-color:var(--ok);color:var(--brand-ink)}
+.step.warn .dot{background:var(--warn);border-color:var(--warn);color:#fff}
+.step.fail .dot{background:var(--bad);border-color:var(--bad);color:#fff}
+.step.ret .dot{background:var(--ret);border-color:var(--ret);color:#fff}
+.step .hd{display:flex;gap:10px;justify-content:space-between;align-items:baseline;flex-wrap:wrap}
+.step .nm{font-weight:600}
+.step.skip .nm,.step.wait .nm{color:var(--mute)}
+.step .tag{font-size:13px;font-weight:600}
+.step.pass .tag{color:var(--ok)}.step.warn .tag{color:var(--warn)}.step.fail .tag{color:var(--bad)}.step.ret .tag{color:var(--ret)}.step.run .tag{color:var(--brand)}.step.skip .tag,.step.wait .tag{color:var(--mute)}
+.step ul{margin:6px 0 0;padding-inline-start:18px;font-size:14px;color:var(--mute)}
+.step li.warn{color:var(--warn)}.step li.fail{color:var(--bad)}
+.rpd{margin-top:12px;padding:16px;border-radius:8px;background:var(--page);display:grid;gap:12px}
+.rpd .qrw{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.rpd svg.qr{width:156px;height:156px;background:#fff;padding:8px;border-radius:6px;flex:none}
+.rpd .amt{font-size:22px;font-weight:700}
+.rpd .apps{display:flex;gap:6px;flex-wrap:wrap}
+.rpd .apps span{font-size:13px;padding:4px 10px;border-radius:14px;background:var(--sheet);border:1px solid var(--line)}
+.rpd .ln{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.rpd .ln button{min-height:38px;font-size:14px}
+.rpd .timer{font-size:14px;color:var(--mute)}
+.otp{margin-top:12px;padding:14px;border-radius:8px;background:var(--page);display:grid;gap:10px}
+.otp .ln{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.otp input{width:160px;min-height:46px;border:1px solid var(--line);border-radius:6px;background:var(--field);padding:0 12px;font-size:20px;letter-spacing:.3em}
+.otp .demo{font-size:13px;color:var(--mute)}
+
+.result{padding:24px}
+.result .st{display:inline-block;font-weight:700;font-size:14px;padding:4px 10px;border-radius:4px}
+.result h2{font-size:26px;margin:12px 0 6px;letter-spacing:-.01em}
+.st.approved{background:var(--brand-soft);color:var(--ok)}.st.pending{background:var(--warn-soft);color:var(--warn)}.st.rejected{background:var(--bad-soft);color:var(--bad)}.st.returned{background:var(--ret-soft);color:var(--ret)}
+.meter{margin:20px 0 6px}
+.meter .track{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--brand-soft) 0 30%,var(--warn-soft) 30% 61%,var(--bad-soft) 61%)}
+.meter .pin{position:absolute;top:-5px;width:4px;height:20px;border-radius:2px;background:var(--ink);transform:translateX(-2px)}
+.meter .scale{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px}
+.reasons{margin:16px 0 0;padding:0;list-style:none;display:grid;gap:8px;font-size:15px}
+.reasons li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.reasons li b{font-weight:600;white-space:nowrap}
+.mail{margin-top:20px}
+.mail h3{font-size:16px;margin-bottom:8px}
+.mail pre{white-space:pre-wrap;font:inherit;font-size:14px;background:var(--page);border-radius:8px;padding:14px;margin:0}
+.mail .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.ver-actions{display:flex;gap:10px;flex-wrap:wrap}
+</style>
+
+<!-- ============ VERIFY ============ -->
+<section class="page" id="v-verify" hidden>
+ <div class="page-head">
+  <div><h1 id="verTitle">Verification</h1><p id="verSub"></p></div>
+  <div class="ver-actions"><button type="button" id="newBtn" class="btn-primary">Register another vendor</button></div>
+ </div>
+ <div class="ver">
+  <div class="sheet"><ol class="steps" id="steps" aria-live="polite"></ol></div>
+  <div class="sheet" id="resultBox"><div class="result"><p class="mute">The result shows here when the checks finish.</p></div></div>
+ </div>
+</section>
+
+<style>
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+.tile{background:var(--sheet);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.tile .n{font-size:30px;font-weight:700;line-height:1.1}
+.tile .l{font-size:14px;color:var(--mute)}
+.tile.pending .n{color:var(--warn)}.tile.approved .n{color:var(--ok)}.tile.rejected .n{color:var(--bad)}.tile.returned .n{color:var(--ret)}
+.tbl{width:100%;border-collapse:collapse;font-size:15px}
+.tbl th{text-align:start;font-weight:600;font-size:13px;color:var(--mute);padding:12px 16px;border-bottom:1px solid var(--line)}
+.tbl td{padding:14px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl .v{font-weight:600}
+.tbl .v small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.tbl a.open{color:var(--brand);font-weight:600;text-decoration:none}
+.pill{display:inline-block;font-size:13px;font-weight:600;padding:3px 9px;border-radius:4px;white-space:nowrap}
+.pill.approved{background:var(--brand-soft);color:var(--ok)}.pill.pending{background:var(--warn-soft);color:var(--warn)}.pill.rejected{background:var(--bad-soft);color:var(--bad)}.pill.returned{background:var(--ret-soft);color:var(--ret)}
+.rev{display:flex;gap:6px;flex-wrap:wrap}
+.rev button{min-height:36px;font-size:14px;padding:0 12px}
+.rev .ap{color:var(--ok)}.rev .rj{color:var(--bad)}
+.empty{padding:40px 24px;text-align:center;color:var(--mute)}
+.empty button{margin-top:12px}
+.tools{display:flex;gap:10px;flex-wrap:wrap}
+@media(max-width:700px){.tbl thead{display:none}.tbl tr{display:grid;padding:12px 16px;border-bottom:1px solid var(--line)}.tbl td{display:flow-root;border:0;padding:3px 0}.tbl td::before{content:attr(data-l);float:inline-start;width:7.5em;color:var(--mute);font-size:13px}.tbl td:empty{display:none}}
+</style>
+
+<!-- ============ QUEUE ============ -->
+<section class="page" id="v-queue" hidden>
+ <div class="page-head"><div><h1>Review queue</h1><p>Pending vendors waiting on a reviewer. Approve, reject or ask the vendor for more information; each decision sends the vendor an email.</p></div></div>
+ <div class="sheet"><table class="tbl"><thead><tr><th>Vendor</th><th>Why it needs review</th><th>Risk score</th><th>Submitted</th><th>Decision</th></tr></thead><tbody id="queueBody"></tbody></table>
+  <div class="empty" id="queueEmpty">Nothing waiting for review.</div></div>
+</section>
+
+<!-- ============ HISTORY ============ -->
+<section class="page" id="v-history" hidden>
+ <div class="page-head"><div><h1>All submissions</h1><p>Every vendor checked, with the result and the main reason. Saved in this browser.</p></div>
+  <div class="tools"><button type="button" id="allBtn">Run all test vendors</button><button type="button" class="btn-quiet" id="resetBtn">Clear history</button></div></div>
+ <div class="tiles" id="tiles"></div>
+ <div class="sheet"><table class="tbl"><thead><tr><th>Vendor</th><th>Result</th><th>Risk score</th><th>Main reason</th><th>Submitted</th><th></th></tr></thead><tbody id="runsBody"></tbody></table>
+  <div class="empty" id="runsEmpty">No vendors checked yet.<br><button type="button" class="btn-primary" id="emptyAll">Run all test vendors</button></div></div>
+</section>
+
+<style>
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}
+.rules .sheet{padding:22px 24px}
+.rules h2{font-size:18px;margin-bottom:12px}
+.rules ol{margin:0;padding-inline-start:20px;display:grid;gap:6px}
+.rtbl{width:100%;border-collapse:collapse;font-size:15px}
+.rtbl td{padding:8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.rtbl tr:last-child td{border-bottom:0}
+.rtbl td:last-child{text-align:end;white-space:nowrap;font-weight:600;padding-inline-start:12px}
+.rules .note{font-size:14px;color:var(--mute);margin-top:12px}
+</style>
+
+<!-- ============ RULES ============ -->
+<section class="page" id="v-rules" hidden>
+ <div class="page-head"><div><h1>How checks work</h1><p>Every vendor ends as approved, pending or rejected. Fixed rules decide the result, so each one can be explained. AI reads documents and can adjust risk weights within fixed limits.</p></div></div>
+ <div class="rules">
+  <div class="sheet"><h2>Order of checks</h2><ol id="orderList"></ol></div>
+  <div class="sheet"><h2>Status</h2><table class="rtbl"><tbody>
+   <tr><td><span class="pill approved">Approved</span><p class="small mute" style="margin-top:6px">Complete, every must-pass check passed, risk score below 30.</p></td><td></td></tr>
+   <tr><td><span class="pill returned">Pending, waiting on vendor</span><p class="small mute" style="margin-top:6px">3 or more fields or 2 or more documents missing, a wrong document, or the PAN inside the GSTIN is different.</p></td><td></td></tr>
+   <tr><td><span class="pill rejected">Rejected</span><p class="small mute" style="margin-top:6px">Any must-pass check fails, or risk score 61 or more.</p></td><td></td></tr>
+   <tr><td><span class="pill pending">Pending, waiting on reviewer</span><p class="small mute" style="margin-top:6px">1 or 2 missing items, or risk score 30 to 60.</p></td><td></td></tr>
+  </tbody></table></div>
+  <div class="sheet"><h2>Must-pass checks</h2><table class="rtbl"><tbody id="hardRules"></tbody></table></div>
+  <div class="sheet"><h2>AI risk review</h2><p class="small">After the fixed rules, Claude reviews the whole submission. It can move each risk weight between half and one and a half times its rule weight, and add up to 15 points for a fraud or mistake pattern no rule covers, such as a free email domain for a company. Every change shows its reason. It cannot touch must-pass checks or the thresholds, and it runs only when Claude is available.</p></div>
+  <div class="sheet"><h2>Risk points</h2><table class="rtbl"><tbody id="softRules"></tbody></table><p class="note">Score is capped at 100. For sole proprietors, a bank account in the owner's own name also counts as a match.</p></div>
+ </div>
+ <div class="sheet" style="margin-top:20px;padding:22px 24px"><h2 style="font-size:18px;margin-bottom:12px">Assumptions</h2><ul style="margin:0;padding-inline-start:20px;display:grid;gap:6px">
+  <li>Vendors are Indian businesses: PAN, GSTIN and IFSC are the tax and bank IDs checked.</li>
+  <li>The GST portal lookup, the ₹1 UPI bank check (reverse penny drop: QR on desktop, UPI app on mobile) and Aadhaar OTP are simulated with test responses; the test QR cannot be paid. In production they would run through a licensed verification provider, with the vendor's consent. Aadhaar data is never looked up without the holder's OTP.</li>
+  <li>For a vendor typed in by hand, the simulated services return a normal answer: GSTIN active and older than 2 years, returns filed, bank name the same as on the cheque, Aadhaar name the same as the signatory.</li>
+  <li>All test vendors, numbers and documents are made up.</li>
+  <li>Duplicates are checked only against vendors this company has already onboarded, and the vendor is not told about this check.</li>
+  <li>Hard rules decide alone; risk points only add up. A person reviews anything between 30 and 60 points or with 1 to 2 missing items.</li>
+  <li>Documents are read by Claude when the page is open in Claude, by the reviewer's own Claude Code when run locally with server.js, and otherwise by text recognition in the browser. Reading only extracts numbers and names. The AI risk review can only move risk weights within fixed limits; it never overrides a must-pass check or a threshold.</li>
+  <li>History is saved in this browser.</li></ul></div>
+</section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const STATES = {'01':'Jammu and Kashmir','02':'Himachal Pradesh','03':'Punjab','04':'Chandigarh','05':'Uttarakhand','06':'Haryana','07':'Delhi','08':'Rajasthan','09':'Uttar Pradesh','10':'Bihar','11':'Sikkim','12':'Arunachal Pradesh','13':'Nagaland','14':'Manipur','15':'Mizoram','16':'Tripura','17':'Meghalaya','18':'Assam','19':'West Bengal','20':'Jharkhand','21':'Odisha','22':'Chhattisgarh','23':'Madhya Pradesh','24':'Gujarat','26':'Dadra and Nagar Haveli and Daman and Diu','27':'Maharashtra','29':'Karnataka','30':'Goa','31':'Lakshadweep','32':'Kerala','33':'Tamil Nadu','34':'Puducherry','35':'Andaman and Nicobar Islands','36':'Telangana','37':'Andhra Pradesh','38':'Ladakh'};
+const STATE_CODE = Object.fromEntries(Object.entries(STATES).map(([k,v]) => [v,k]));
+$('state').innerHTML = '<option value="">Select</option>' + Object.values(STATES).sort().map(s => `<option>${s}</option>`).join('');
+
+const CH = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const gstCheck = body => { let s = 0; for (let i = 0; i < 14; i++) { const p = CH.indexOf(body[i]) * (i % 2 ? 2 : 1); s += Math.floor(p / 36) + p % 36; } return CH[(36 - s % 36) % 36]; };
+const mkGst = (st, pan) => { const b = st + pan + '1Z'; return b + gstCheck(b); };
+const RX = { pan: /^[A-Z]{5}[0-9]{4}[A-Z]$/, gst: /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, ifsc: /^[A-Z]{4}0[A-Z0-9]{6}$/ };
+const gstValid = g => RX.gst.test(g) && gstCheck(g.slice(0, 14)) === g[14];
+const ENT_CH = { company: 'C', proprietor: 'P', partnership: 'F', llp: 'F' };
+const ENT_NAME = { C: 'company', P: 'individual', F: 'firm' };
+const ENT_LABEL = { company:'private limited company', proprietor:'sole proprietorship', partnership:'partnership firm', llp:'LLP' };
+
+const HARD = [['PAN is in the right format'],['GSTIN is in the right format and its check digit is correct'],['IFSC is in the right format'],['PAN, GSTIN and bank account are not already used by an onboarded vendor'],['Aadhaar OTP is not entered wrong 3 times'],['GSTIN is not cancelled or suspended on the GST portal']];
+const SOFT = [['Bank account name less than 50% like the business name',30],['Bank account name 50% to 80% like the business name',15],['Aadhaar name differs from the signatory name',20],['GSTIN state differs from the address state',15],['PAN type differs from the business type',15],['A typed number differs from the document, each',10],['Vendor paid the ₹1 from a different account than the one entered',10],['Document reading not sure of a key number',10],['No GST returns filed in the last 2 periods',15],['GSTIN registered less than 6 months ago',15]];
+$('hardRules').innerHTML = HARD.map(([t]) => `<tr><td>${t}</td><td></td></tr>`).join('');
+$('softRules').innerHTML = SOFT.map(([t,w]) => `<tr><td>${t}</td><td>+${w}</td></tr>`).join('');
+
+/* ---------- test vendors ---------- */
+const P = { sharma:'AAACS4821K', arun:'ABZPA7713R', meena:'BKLPK2290M', patel:'AAHFP5523Q', deccan:'AAGCD8814L', ravi:'AAACR3302J', zen:'AADCZ6641P', nova:'AAICN1029E', orbit:'AAFCO7745T', kiran:'AAJCK2214B', vista:'AACCV9031H', tara:'ABQPT4410C', luxe:'AAECL5582D', jain:'AACFJ6630G', omni:'AABCO4471N', bright:'AAKCB2208S', golden:'AAMCG9915W', apex:'AAPCA3364F', metro:'AAOCM1150V', quick:'AABCQ7781A', star:'AABCS1122X' };
+const REGISTRY_SEED = [
+ { name:'Quick Supplies Pvt Ltd', pan:P.quick, gstin:mkGst('36',P.quick), account:'50100234567811' },
+ { name:'Star Packaging Pvt Ltd', pan:P.star, gstin:mkGst('29',P.star), account:'00221100998877' },
+ { name:'Indus Courier Pvt Ltd', pan:'AAACI2255Q', gstin:mkGst('27','AAACI2255Q'), account:'91201004455667' },
+ { name:'Lakshmi Steel Traders', pan:'AFKPL3341N', gstin:mkGst('33','AFKPL3341N'), account:'60789012345678' },
+ { name:'Greenleaf Office Supplies', pan:'AAJFG7712C', gstin:mkGst('07','AAJFG7712C'), account:'11223344556677' },
+ { name:'Bharat Print House Pvt Ltd', pan:'AAKCB6620R', gstin:mkGst('24','AAKCB6620R'), account:'33445566778899' },
+ { name:'Coastal Cold Chain Pvt Ltd', pan:'AALCC5098U', gstin:mkGst('19','AALCC5098U'), account:'77665544332211' },
+ { name:'Royal Event Rentals', pan:'ACRPR8854H', gstin:mkGst('06','ACRPR8854H'), account:'44556677889900' }];
+function hash(s) { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return h; }
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/_(pvt|ltd)/g,'').replace(/^_|_$/g,'');
+function base(o) {
+ const st = o.state || 'Telangana', code = STATE_CODE[st];
+ const gst = o.gstin || mkGst(o.gstState || code, o.pan);
+ const f = { legalName:o.name, entity:o.entity||'company', pan:o.pan, gstin:gst, address:o.address||('Plot 12, Industrial Area, ' + st), state:st, signatory:o.sign||'Rahul Verma', aadhaar:o.aadhaar||'456789012345', email:o.email||('accounts@' + slug(o.name).split('_')[0] + '.in'), mobile:o.mobile||'9876543210', account:o.account||'5010'+String(Math.abs(hash(o.name))).slice(0,10).padEnd(10,'7'), ifsc:o.ifsc||'HDFC0001234' };
+ const d = { pan:{ number:f.pan, name:o.panName||f.legalName.toUpperCase() }, gst:{ gstin:gst, name:f.legalName, state:st }, chq:{ holder:o.holder||f.legalName, account:f.account, ifsc:f.ifsc } };
+ if (f.entity === 'company') d.inc = { name:f.legalName, cin:'U74999TG2018PTC' + String(Math.abs(hash(f.legalName))).slice(0,6) };
+ return { form:f, docs:d, mock:{ gst:{ status:'Active', months:30, filed:true }, bankName:o.holder||f.legalName, aadhaarName:o.sign||'Rahul Verma' } };
+}
+const SAMPLES = [];
+function add(id, group, label, expect, note, o, tweak) { const s = base(o); if (tweak) tweak(s); Object.assign(s, { id, group, label, expect, note }); SAMPLES.push(s); }
+add('N1','Fill form only, you upload the documents','Nimbus Cloudworks (upload your files)','Approved with the clean files','Form filled in. Upload the 4 Nimbus documents yourself.',{ name:'Nimbus Cloudworks Pvt Ltd', pan:'AAFCN3318L', state:'Karnataka', address:'4th Floor, 18 Residency Road, Bengaluru, Karnataka 560025', sign:'Priya Menon', aadhaar:'234567890123', email:'finance@nimbuscloud.in', mobile:'9845012345', account:'918020045671234', ifsc:'SMPL0000009' }, s => { s.docs = {}; s.mock.bankName = undefined; s.uploadOnly = true; });
+add('A1','Should be approved','Sharma Logistics, clean company','Approved','Every check passes.',{ name:'Sharma Logistics Pvt Ltd', pan:P.sharma, sign:'Anil Sharma' });
+add('A2','Should be approved','Arun Traders, proprietor','Approved','Bank account is in the business name.',{ name:'Arun Traders', entity:'proprietor', pan:P.arun, sign:'Arun Kumar', panName:'ARUN KUMAR', state:'Karnataka', ifsc:'ICIC0004321' });
+add('A3','Should be approved','Meena Prints, proprietor with personal account','Approved',"Bank account is in the owner's own name, which counts as a match.",{ name:'Meena Prints', entity:'proprietor', pan:P.meena, sign:'Meena Kumari', panName:'MEENA KUMARI', holder:'Meena Kumari', state:'Maharashtra' });
+add('A4','Should be approved','Patel and Sons, partnership','Approved','No incorporation certificate is needed.',{ name:'Patel and Sons', entity:'partnership', pan:P.patel, sign:'Hitesh Patel', state:'Gujarat', ifsc:'SBIN0012345' });
+add('A5','Should be approved','Deccan Foods, small flag','Approved','Bank name is about 70% similar (+15), still under 30.',{ name:'Deccan Foods Pvt Ltd', pan:P.deccan, sign:'Sneha Rao', holder:'Deccan Food Products' });
+add('E1','Missing information','Two fields missing','Pending, waiting on reviewer','Mobile and address are blank.',{ name:'Ravi Electricals Pvt Ltd', pan:P.ravi, sign:'Ravi Teja' }, s => { s.form.mobile=''; s.form.address=''; });
+add('E2','Missing information','Four fields missing','Pending, waiting on vendor','Too much is missing to review.',{ name:'Zen Interiors Pvt Ltd', pan:P.zen }, s => { ['mobile','address','email','signatory'].forEach(k => s.form[k]=''); });
+add('E3','Missing information','GST certificate missing','Pending, waiting on reviewer','One document is missing.',{ name:'Nova Hardware Pvt Ltd', pan:P.nova, sign:'Kavya Nair' }, s => { s.docs.gst=null; });
+add('E4','Missing information','Wrong cheque photo, no PAN card','Pending, waiting on vendor','The cheque upload is a shop photo.',{ name:'Orbit Media Pvt Ltd', pan:P.orbit }, s => { s.docs.chq='junk'; s.docs.pan=null; });
+add('E5','Details that do not match','PAN does not match GSTIN','Pending, waiting on vendor','The GSTIN belongs to a different PAN.',{ name:'Kiran Textiles Pvt Ltd', pan:P.kiran, sign:'Kiran Desai', gstin:mkGst('36','AAACK9900Z') });
+add('E6','Must-pass check fails','PAN in wrong format','Rejected','PAN has 9 characters.',{ name:'Vista Tours Pvt Ltd', pan:P.vista, sign:'Imran Khan' }, s => { s.form.pan='AACCV903H'; });
+add('E7','Must-pass check fails','GSTIN check digit wrong','Rejected','Last character of the GSTIN is wrong.',{ name:'Tara Handicrafts', entity:'proprietor', pan:P.tara, sign:'Tara Singh', panName:'TARA SINGH' }, s => { const g=s.form.gstin; const bad=g.slice(0,14)+(g[14]==='A'?'B':'A'); s.form.gstin=bad; s.docs.gst.gstin=bad; });
+add('E8','Must-pass check fails','IFSC in wrong format','Rejected','5th character of the IFSC is not 0.',{ name:'Luxe Furnishings Pvt Ltd', pan:P.luxe, sign:'Pooja Mehta' }, s => { s.form.ifsc='HDFC1234567'; s.docs.chq.ifsc='HDFC1234567'; });
+add('E9','Must-pass check fails','Bank account already used','Rejected','Same account as an onboarded vendor.',{ name:'Jain Brothers', entity:'partnership', pan:P.jain, sign:'Rakesh Jain', account:'50100234567811' });
+add('E10','Must-pass check fails','Aadhaar OTP wrong 3 times','Rejected','Enter a wrong OTP three times.',{ name:'Omni Security Pvt Ltd', pan:P.omni, sign:'Vikram Rao' }, s => { s.manualFail = true; });
+add('E11','Must-pass check fails','GSTIN cancelled','Rejected','GST portal returns Cancelled.',{ name:'Bright Cleaning Pvt Ltd', pan:P.bright, sign:'Sunita Das' }, s => { s.mock.gst.status='Cancelled'; });
+add('E12','Details that do not match','Bank name unrelated','Pending, waiting on reviewer','Penny drop returns AK Traders (+30).',{ name:'Golden Spice Exports Pvt Ltd', pan:P.golden, sign:'Farhan Ali', holder:'AK Traders' });
+add('E13','Details that do not match','Aadhaar name and state differ','Pending, waiting on reviewer','Aadhaar name (+20) and GSTIN state (+15).',{ name:'Apex Lab Supplies Pvt Ltd', pan:P.apex, sign:'Deepak Gupta', state:'Delhi', gstState:'07' }, s => { s.mock.aadhaarName='Mohan Lal'; s.form.state='Haryana'; s.form.address='Sector 18, Gurugram, Haryana'; });
+add('E14','Details that do not match','PAN says individual, form says company','Pending, waiting on reviewer','PAN type (+15) and a 3 month old GSTIN (+15).',{ name:'Sun Solar Installers Pvt Ltd', pan:'AARPS8802Y', sign:'Suresh Iyer', state:'Tamil Nadu' }, s => { s.mock.gst.months=3; });
+add('E15','Details that do not match','Typed account differs from cheque','Approved','One typed number differs (+10).',{ name:'Metro Stationers Pvt Ltd', pan:P.metro, sign:'Anita Joseph' }, s => { s.form.account = s.form.account.slice(0,-2)+'19'; });
+add('E16','Details that do not match','Blurry PAN card','Approved','PAN number not clearly readable (+10).',{ name:'Riverside Caterers Pvt Ltd', pan:'AACCR5517M', sign:'Joseph Mathew' }, s => { s.docs.pan.conf=0.45; });
+add('E17','Risky GST history','New GSTIN, no returns filed','Pending, waiting on reviewer','New GSTIN (+15) and no returns (+15).',{ name:'Freshmart Agro Pvt Ltd', pan:'AAGCF2093K', sign:'Lokesh Reddy' }, s => { s.mock.gst.months=2; s.mock.gst.filed=false; });
+add('E19','Needs judgment (AI review)','Free email, slightly different bank name','Approved by rules; AI may send to review','Rules see only a 70% bank name match (+15). An AI reviewer should also notice a gmail address for a company.',{ name:'Sunrise Packaging Pvt Ltd', pan:'AAKCS6613H', sign:'Vivek Saxena', state:'Uttar Pradesh', email:'sunrisepackaging.accounts@gmail.com', holder:'Sunrise Pack Solutions' });
+add('E20','Needs judgment (AI review)','Branch in a neighbouring state','Pending by rules; AI may lower','GSTIN is from Delhi, address is in Gurugram (+15), and the GSTIN is 4 months old (+15). AI can judge the state mismatch as a normal branch.',{ name:'Capital Courier Services Pvt Ltd', pan:'AAKCC4410T', sign:'Neha Arora', state:'Delhi', gstState:'07' }, s => { s.form.state='Haryana'; s.form.address='Plot 44, Udyog Vihar Phase 4, Gurugram, Haryana'; s.mock.gst.months=4; });
+add('E18','Risky GST history','Several red flags','Rejected','Bank name (+30), Aadhaar name (+20), no returns (+15).',{ name:'Prime Infra Projects Pvt Ltd', pan:'AAKCP7730D', sign:'Manoj Tiwari', holder:'Sai Enterprises' }, s => { s.mock.aadhaarName='Ramesh Yadav'; s.mock.gst.filed=false; });
+
+const groups = [...new Set(SAMPLES.map(s => s.group))];
+$('testPick').innerHTML = '<option value="">Choose…</option>' + groups.map(g => `<optgroup label="${esc(g)}">${SAMPLES.filter(s => s.group===g).map(s => `<option value="${s.id}">${esc(s.label)}</option>`).join('')}</optgroup>`).join('');
+
+/* ---------- state ---------- */
+let current = null, uploads = {}, removed = {}, sample = null, fast = false;
+let READER = { kind:'ocr', label:'in-browser text reading' };
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+let runs = store.get('vo-runs-v2', []);
+let registryAdds = store.get('vo-registry-v2', []);
+const registry = () => REGISTRY_SEED.concat(registryAdds);
+
+const FIELDS = ['legalName','entity','pan','gstin','address','state','signatory','aadhaar','email','mobile','account','ifsc'];
+const LABELS = { legalName:'legal business name', entity:'type of business', pan:'PAN', gstin:'GSTIN', address:'registered address', state:'state', signatory:'signatory name', aadhaar:'Aadhaar number', email:'work email', mobile:'mobile number', account:'bank account number', ifsc:'IFSC' };
+const DOCS = [['pan','PAN card'],['gst','GST certificate'],['chq','Cancelled cheque'],['inc','Certificate of incorporation']];
+const SEC = { business:['legalName','entity','state','address'], tax:['pan','gstin'], bank:['account','ifsc'], sign:['signatory','aadhaar','email','mobile'] };
+
+/* ---------- form ---------- */
+function loadSample(id) {
+ current = SAMPLES.find(s => s.id === id) || null; uploads = {}; removed = {};
+ FIELDS.forEach(k => { $(k).value = current?.form[k] ?? ''; });
+ $('testPick').value = current ? id : '';
+ $('testNote').hidden = !current;
+ if (current) $('testNote').innerHTML = `Test vendor loaded. ${esc(current.note)} Expected result: <b>${esc(current.expect)}</b>.`;
+ $('formMsg').textContent = '';
+ renderDocs(); validateAll(); updateToc();
+}
+const docIcon = '<svg width="20" height="24" viewBox="0 0 20 24" aria-hidden="true"><path d="M2 1h11l5 5v17H2z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13 1v5h5M5 12h10M5 16h10M5 20h6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+function docFields(k, d) {
+ const m = { pan:[['PAN',d.number],['Name',d.name]], gst:[['GSTIN',d.gstin],['Legal name',d.name],['State',d.state]], chq:[['Account holder',d.holder],['Account',d.account],['IFSC',d.ifsc]], inc:[['Company',d.name],['CIN',d.cin]] }[k];
+ return `<dl>${m.map(([a,b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
+}
+function docState(k) { if (uploads[k]) return { kind:'upload', file:uploads[k] }; if (removed[k]) return null; const d = current?.docs?.[k]; if (d === 'junk') return { kind:'junk' }; if (d) return { kind:'test', d }; return null; }
+function renderDocs() {
+ const ent = $('entity').value;
+ $('docs').innerHTML = DOCS.map(([k,name]) => {
+  const need = k !== 'inc' || ent === 'company';
+  if (!need) return '';
+  const st = docState(k);
+  const vslug = slug($('legalName').value || 'vendor');
+  let cls = '', sub, extra = '';
+  if (!st) sub = 'Not attached';
+  else if (st.kind === 'upload') { cls = 'has'; sub = `${esc(st.file.name)} · ${Math.max(1, Math.round(st.file.size/1024))} KB · read by ${READER.label} on submit`; }
+  else if (st.kind === 'junk') { cls = 'bad'; sub = `${vslug}_cheque.jpg · this image does not look like a cheque`; }
+  else { cls = 'has'; sub = `${vslug}_${({chq:'cheque',inc:'incorporation',pan:'pan_card',gst:'gst_certificate'})[k]}.jpg · test file`; extra = `<details><summary>Details read from document</summary>${docFields(k, st.d)}</details>`; }
+  return `<div class="doc ${cls}"><div class="ic">${docIcon}</div><div><div class="t">${name}</div><div class="s">${sub}</div></div>
+   <div class="acts"><label>${st ? 'Replace' : 'Upload'}<input type="file" data-k="${k}" accept="application/pdf,image/png,image/jpeg,image/webp" aria-label="Upload ${name}"></label>${st ? `<button type="button" class="btn-quiet" data-rm="${k}" aria-label="Remove ${name}">Remove</button>` : ''}</div>${extra}</div>`;
+ }).join('');
+ updateToc();
+}
+function hintFor(k) {
+ const v = $(k).value.trim().toUpperCase(), h = document.querySelector(`.hint[data-for="${k}"]`), f = $(k).closest('.f');
+ const def = { pan:'10 characters, for example AAACS4821K', gstin:'15 characters, starts with the state code', ifsc:'11 characters, 5th is always 0' }[k];
+ let ok = null, msg = def;
+ if (v) {
+  if (k === 'pan') { ok = RX.pan.test(v); msg = ok ? `Looks right. 4th letter ${v[3]} means ${ENT_NAME[v[3]] || 'other'}.` : 'PAN is 5 letters, 4 digits, then 1 letter.'; }
+  if (k === 'gstin') { ok = gstValid(v); msg = ok ? `Looks right. Registered in ${STATES[v.slice(0,2)] || 'state ' + v.slice(0,2)}.` : RX.gst.test(v) ? 'The last character (check digit) is wrong.' : 'GSTIN is 2 digits, the PAN, then 3 characters.'; }
+  if (k === 'ifsc') { ok = RX.ifsc.test(v); msg = ok ? `Looks right. Bank code ${v.slice(0,4)}.` : 'IFSC is 4 letters, a 0, then 6 characters.'; }
+ }
+ h.textContent = msg; h.className = 'hint' + (ok === true ? ' okh' : ok === false ? ' err' : ''); f.classList.toggle('invalid', ok === false);
+}
+const validateAll = () => ['pan','gstin','ifsc'].forEach(hintFor);
+function updateToc() {
+ for (const [sec, ks] of Object.entries(SEC)) document.querySelector(`.toc a[data-sec="${sec}"]`).classList.toggle('done', ks.every(k => $(k).value.trim()));
+ const ent = $('entity').value, need = DOCS.filter(([k]) => k !== 'inc' || ent === 'company');
+ document.querySelector('.toc a[data-sec="docs"]').classList.toggle('done', need.every(([k]) => { const s = docState(k); return s && s.kind !== 'junk'; }));
+}
+$('testPick').addEventListener('change', e => loadSample(e.target.value));
+$('clearBtn').addEventListener('click', () => loadSample(''));
+$('form').addEventListener('input', e => { if (['pan','gstin','ifsc'].includes(e.target.id)) hintFor(e.target.id); if (e.target.id === 'legalName') renderDocs(); updateToc(); });
+$('entity').addEventListener('change', renderDocs);
+$('docs').addEventListener('change', e => { const k = e.target.dataset.k; if (k && e.target.files[0]) { uploads[k] = e.target.files[0]; delete removed[k]; renderDocs(); } });
+$('docs').addEventListener('click', e => { const k = e.target.dataset.rm; if (k) { delete uploads[k]; removed[k] = true; renderDocs(); } });
+
+/* ---------- similarity ---------- */
+const STOP = new Set(['pvt','private','ltd','limited','llp','ms','m','s','the','and','co','company']);
+const norm = s => String(s||'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w => w && !STOP.has(w)).join(' ');
+function sim(a, b) {
+ a = norm(a); b = norm(b); if (!a || !b) return 0; if (a === b) return 100;
+ const bg = s => { const t = s.replace(/ /g,''); const m = new Map(); for (let i = 0; i < t.length - 1; i++) { const g = t.slice(i, i+2); m.set(g, (m.get(g)||0)+1); } return m; };
+ const x = bg(a), y = bg(b); let inter = 0, n = 0;
+ for (const [g,c] of x) { inter += Math.min(c, y.get(g)||0); n += c; } for (const c of y.values()) n += c;
+ return Math.round(200 * inter / n);
+}
+
+/* ---------- document reading: Claude in Claude, Claude Code locally, OCR in any browser ---------- */
+const DOC_ASK = { pan:'a PAN card: number (10 chars) and name', gst:'a GST registration certificate: gstin, legal name, state', chq:'a cancelled cheque: account holder name, account number, IFSC', inc:'a certificate of incorporation: company name, CIN' };
+const DOC_SHAPE = { pan:'{"isDocument":true,"readable":true,"number":"","name":"","confidence":0.0}', gst:'{"isDocument":true,"readable":true,"gstin":"","name":"","state":"","confidence":0.0}', chq:'{"isDocument":true,"readable":true,"holder":"","account":"","ifsc":"","confidence":0.0}', inc:'{"isDocument":true,"readable":true,"name":"","cin":"","confidence":0.0}' };
+const docPrompt = k => `You read Indian business documents. The file should be ${DOC_ASK[k]}. If it is too blurry or dark to read, set readable false. If it is readable but not that document, set isDocument false. Reply with JSON only, exactly this shape: ${DOC_SHAPE[k]}. confidence is 0 to 1 for how sure you are of the key number.`;
+function normalize(v) {
+ if (!v || v.readable === false) return 'unreadable';
+ if (v.isDocument === false) return 'junk';
+ const out = { ...v, conf: Number(v.confidence ?? v.conf ?? 1) };
+ ['number','gstin','account','ifsc','cin'].forEach(x => { if (out[x]) out[x] = String(out[x]).replace(/\s/g,'').toUpperCase(); });
+ return out;
+}
+const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+let pdfLib = null;
+async function pdfjs() { if (!pdfLib) { pdfLib = await import(new URL('lib/pdf/pdf.min.mjs', location.href).href); pdfLib.GlobalWorkerOptions.workerSrc = new URL('lib/pdf/pdf.worker.min.mjs', location.href).href; } return pdfLib; }
+async function pdfPage(file) {
+ const lib = await pdfjs(); const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise; const page = await doc.getPage(1);
+ const tc = await page.getTextContent(); const text = tc.items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join('');
+ const vp = page.getViewport({ scale: 2 }); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+ await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+ const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+ return { text, image: new File([blob], file.name.replace(/\.pdf$/i, '') + '.png', { type:'image/png' }) };
+}
+async function readWithClaude(k, file) {
+ const img = isPdf(file) ? (await pdfPage(file)).image : file;
+ return normalize(await sample.json(docPrompt(k), { images:[img], modelTier:'default' }));
+}
+async function readWithClaudeCode(k, file) {
+ const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = rej; fr.readAsDataURL(file); });
+ const r = await fetch('/api/read', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ kind:k, name:file.name, data, prompt: docPrompt(k) }) });
+ if (!r.ok) throw new Error('claude code ' + r.status);
+ return normalize(await r.json());
+}
+let ocrWorker = null;
+const loadScript = src => new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = rej; document.head.appendChild(el); });
+async function ocr(img) {
+ if (!ocrWorker) {
+  if (!window.Tesseract) await loadScript('lib/ocr/tesseract.min.js');
+  const abs = p => new URL(p, location.href).href;
+  ocrWorker = await Tesseract.createWorker('eng', 1, { workerPath: abs('lib/ocr/worker.min.js'), corePath: abs('lib/ocr/'), langPath: abs('lib/ocr'), gzip: true, workerBlobURL: false });
+ }
+ const { data } = await ocrWorker.recognize(img);
+ return { text: data.text || '', conf: (data.confidence || 0) / 100 };
+}
+function parseDoc(k, text, conf) {
+ const T = text.toUpperCase().replace(/[|]/g, 'I');
+ const lines = T.split(/\n/).map(l => l.trim()).filter(Boolean);
+ const find = rx => (T.replace(/[ ]+(?=[A-Z0-9]{1,3}\b)/g, m => m).match(rx) || [])[0];
+ const pan = find(/\b[A-Z]{5}[0-9]{4}[A-Z]\b/), gstin = find(/\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]\b/), ifsc = find(/\b[A-Z]{4}0[A-Z0-9]{6}\b/), cin = find(/\b[LU][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}\b/);
+ const acm = T.match(/(?:A\/?C|ACCOUNT)\s*(?:NO\.?|NUMBER)?\s*[:.]?\s*([0-9 ]{9,22})/);
+ const account = acm ? acm[1].replace(/\s/g,'') : undefined;
+ const after = rx => { const i = lines.findIndex(l => rx.test(l)); return i >= 0 && lines[i+1] ? lines[i+1].replace(/[^A-Z0-9 &.\-]/g,'').trim() : ''; };
+ const KW = { pan:/PERMANENT ACCOUNT|INCOME TAX|PAN CARD/, gst:/GOODS AND SERVICES|GST REGISTRATION|REGISTRATION OF GST|GSTIN|\bGST\b/, chq:/CHEQUE|CANCELLED|IFSC|\bA\/C\b|RUPEES|\bPAY\b/, inc:/INCORPORATION|CORPORATE IDENTITY/ };
+ const KEY = { pan, gst:gstin, chq:ifsc || account, inc:cin };
+ const letters = (T.match(/[A-Z]/g) || []).length;
+ if (!KW[k].test(T) && !KEY[k]) return letters < 25 || conf < 0.35 ? 'unreadable' : 'junk';
+ const c = KEY[k] ? conf : Math.min(conf, 0.3);
+ if (k === 'pan') return { number: pan || '', name: after(/^NAME\b/), conf: c };
+ if (k === 'gst') return { gstin: gstin || '', name: after(/LEGAL NAME/), state: after(/^STATE\b/), conf: c };
+ if (k === 'chq') { const i = lines.findIndex(l => /A\/?C|ACCOUNT/.test(l)); const holder = i >= 0 && lines[i+1] ? lines[i+1].replace(/[^A-Z0-9 &.\-]/g,'').trim() : ''; return { holder, account: account || '', ifsc: ifsc || '', conf: c }; }
+ return { name: after(/CERTIFIES THAT/), cin: cin || '', conf: c };
+}
+async function readWithOcr(k, file) {
+ if (isPdf(file)) {
+  const pg = await pdfPage(file);
+  if (pg.text.replace(/\s/g,'').length > 40) return parseDoc(k, pg.text, 0.95);
+  const o = await ocr(pg.image); return parseDoc(k, o.text, o.conf);
+ }
+ const o = await ocr(file); return parseDoc(k, o.text, o.conf);
+}
+async function readDoc(k, file) {
+ if (READER.kind === 'claude') return readWithClaude(k, file);
+ if (READER.kind === 'cc') { try { return await readWithClaudeCode(k, file); } catch { const v = await readWithOcr(k, file); if (v && typeof v === 'object') v.byOverride = 'in-browser text reading (Claude Code did not answer)'; return v; } }
+ return readWithOcr(k, file);
+}
+
+/* ---------- AI risk review: bounded weight changes ---------- */
+const FLAG_LABEL = { S1:'Bank name match', S2:'Aadhaar name', S3:'GSTIN state', S4:'PAN type', S5:'Typed vs document', S6:'Unclear document', S7:'GST returns', S8:'New GSTIN', S9:'Paid from other account' };
+const AI_EXTRA_MAX = 15;
+const range = w => [Math.ceil(w * 0.5), Math.floor(w * 1.5)];
+async function askAI(prompt) {
+ if (READER.kind === 'claude') return sample.json(prompt, { modelTier:'default' });
+ const r = await fetch('/api/ask', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ prompt }) });
+ if (!r.ok) throw new Error('ask ' + r.status);
+ return r.json();
+}
+async function aiRiskReview(f, read, g, soft) {
+ const flags = soft.map((x, i) => ({ ref:i, id:x.id, rule:FLAG_LABEL[x.id] || x.id, detail:x.text, weight:x.w, min:range(x.w)[0], max:range(x.w)[1] }));
+ const facts = { legalName:f.legalName, entity:ENT_LABEL[f.entity], state:f.state, address:f.address, email:f.email, mobile:f.mobile, signatory:f.signatory, pan:f.pan, gstin:f.gstin, gstStatus:g, documents: Object.fromEntries(Object.entries(read).filter(([,v]) => v && typeof v === 'object').map(([k,v]) => [k, Object.fromEntries(Object.entries(v).filter(([kk]) => !['conf','by','confidence'].includes(kk)))])) };
+ const prompt = `You are a risk reviewer for vendor onboarding at an Indian company. Fixed rules have already run. Your job is judgment that fixed rules cannot do.
+1. For each risk flag below you may set a new weight inside its [min, max] range, but only when the facts give a clear reason (for example: a bank name that is clearly the same business written differently deserves less weight; a state mismatch between neighbouring cities like Gurugram and Delhi is common for branches; a mismatch that looks deliberate deserves more).
+2. You may add up to ${AI_EXTRA_MAX} extra points for a fraud or mistake pattern that no rule covers (for example: a free email domain like gmail for a registered company, an address that does not fit the state, a signatory or bank name that suggests a different business, signs of a shell or newly created entity). Use 0 if nothing stands out.
+You cannot change must-pass checks or the approve and reject thresholds. Keep every reason under 20 words, factual, no speculation about people.
+Facts: ${JSON.stringify(facts)}
+Risk flags: ${JSON.stringify(flags)}
+Reply with JSON only: {"adjustments":[{"ref":0,"weight":0,"reason":""}],"extra":{"points":0,"reason":""},"summary":""}`;
+ const v = await askAI(prompt) || {};
+ const changes = [];
+ for (const a of (Array.isArray(v.adjustments) ? v.adjustments : [])) {
+  const x = soft[Number(a.ref)]; if (!x || x.ai) continue;
+  const [lo, hi] = range(x.base ?? x.w);
+  const to = Math.max(lo, Math.min(hi, Math.round(Number(a.weight))));
+  if (!Number.isFinite(to) || to === x.w) continue;
+  changes.push({ label: FLAG_LABEL[x.id] || x.id, from: x.w, to, reason: String(a.reason || '').slice(0, 160) });
+  x.base = x.w; x.w = to; x.text += ` (AI weight ${to}, rule weight ${x.base})`;
+ }
+ const pts = Math.max(0, Math.min(AI_EXTRA_MAX, Math.round(Number(v.extra?.points) || 0)));
+ const extra = pts ? { points: pts, reason: String(v.extra?.reason || 'pattern flagged by AI').slice(0, 160) } : null;
+ return { changes, extra, summary: v.summary ? String(v.summary).slice(0, 240) : '' };
+}
+
+/* ---------- verification view ---------- */
+const STAGES = ['Form completeness','Read documents','PAN, GSTIN and IFSC format','PAN inside GSTIN','GST portal lookup','Bank account check (₹1 by UPI)','Signatory Aadhaar OTP','Duplicate check and AI risk review'];
+$('orderList').innerHTML = STAGES.map(s => `<li>${s}</li>`).join('') + '<li>Result and email to vendor</li>';
+const TAG = { run:'Checking', pass:'Passed', warn:'Flagged', fail:'Failed', ret:'Sent back', skip:'Not run', wait:'Waiting' };
+const ICON = { pass:'✓', warn:'!', fail:'✕', ret:'↩' };
+let stageLog = [];
+function initStages() {
+ stageLog = STAGES.map(() => ({ status:'wait', lines:[] }));
+ $('steps').innerHTML = STAGES.map((n,i) => `<li class="step wait" id="sg${i}"><span class="dot">${i+1}</span><div><div class="hd"><span class="nm">${n}</span><span class="tag">Waiting</span></div><ul></ul></div></li>`).join('');
+ $('resultBox').innerHTML = '<div class="result"><p class="mute">The result shows here when the checks finish.</p></div>';
+}
+function setStage(i, status, lines) {
+ stageLog[i] = { status, lines: lines || stageLog[i].lines };
+ paintStage(i, stageLog[i]);
+}
+function paintStage(i, { status, lines }) {
+ const el = $('sg'+i); el.className = 'step ' + status;
+ el.querySelector('.dot').textContent = status === 'run' ? '' : (ICON[status] || (i+1));
+ if (status === 'run' && !fast && !$('v-verify').hidden) el.scrollIntoView({ block:'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+ el.querySelector('.tag').textContent = TAG[status];
+ el.querySelector('ul').innerHTML = lines.map(([c,t]) => `<li class="${c}">${esc(t)}</li>`).join('');
+}
+const pause = () => sleep(fast ? 40 : 600);
+function showView(v) {
+ ['register','verify','queue','history','rules'].forEach(x => $('v-'+x).hidden = x !== v);
+ document.querySelectorAll('.nav a').forEach(a => { if (a.dataset.view === v) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
+ window.scrollTo(0, 0);
+}
+const route = () => { const v = (location.hash || '#register').slice(1); showView(['register','queue','history','rules','verify'].includes(v) ? v : 'register'); };
+addEventListener('hashchange', route);
+
+function fakeQr(seed) {
+ const n = 25, cells = [];
+ let h = Math.abs(hash(seed)) || 1;
+ const rnd = () => (h = (h * 1103515245 + 12345) & 0x7fffffff) % 100;
+ const finder = (x, y) => (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7);
+ for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+  if (finder(x, y)) continue;
+  if (rnd() < 47) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
+ }
+ const f = (x, y) => `<rect x="${x}" y="${y}" width="7" height="7"/><rect x="${x+1}" y="${y+1}" width="5" height="5" fill="#fff"/><rect x="${x+2}" y="${y+2}" width="3" height="3"/>`;
+ return `<svg class="qr" viewBox="0 0 ${n} ${n}" role="img" aria-label="Test UPI QR code, cannot be paid" shape-rendering="crispEdges" fill="#14213d">${f(0,0)}${f(n-7,0)}${f(0,n-7)}${cells.join('')}</svg>`;
+}
+function askRpd(i, s) {
+ return new Promise(resolve => {
+  if (fast) return resolve({ ok:true, auto:true });
+  let mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 700;
+  const box = document.createElement('div'); box.className = 'rpd';
+  $('sg'+i).querySelector('div').appendChild(box);
+  let left = 600, timer;
+  const done = v => { clearInterval(timer); box.remove(); resolve(v); };
+  const paint = () => {
+   const mm = String(Math.floor(left / 60)).padStart(2,'0'), ss = String(left % 60).padStart(2,'0');
+   box.innerHTML = (mobile
+    ? `<div><div class="amt">Pay ₹1 to verify this account</div><p class="small mute">Pay from the account ending ${esc(s.form.account.slice(-4))}. Refunded automatically within 48 hours.</p></div>
+       <button type="button" class="btn-primary" data-pay>Pay ₹1 with UPI app</button>
+       <div class="apps" aria-label="Works with"><span>Google Pay</span><span>PhonePe</span><span>Paytm</span><span>BHIM</span><span>Any UPI app</span></div>`
+    : `<div class="qrw">${fakeQr(s.form.account + s.form.legalName)}<div><div class="amt">Scan to pay ₹1</div><p class="small mute" style="max-width:34ch">Vendor scans with any UPI app and pays from the account ending ${esc(s.form.account.slice(-4))}. Refunded automatically within 48 hours.</p><p class="small mute" style="margin-top:6px">Test QR, it cannot be paid.</p></div></div>`)
+    + `<p class="timer" aria-live="off">Link expires in ${mm}:${ss}</p>
+       <div class="ln">${mobile ? '' : '<button type="button" class="btn-primary" data-pay>Simulate vendor payment</button>'}<button type="button" data-exp>Simulate link expiry</button><button type="button" class="btn-quiet" data-sw>${mobile ? 'Show QR instead' : 'Show mobile view'}</button></div>`;
+   box.querySelector('[data-pay]').onclick = () => done({ ok:true });
+   box.querySelector('[data-exp]').onclick = () => done({ ok:false, expired:true });
+   box.querySelector('[data-sw]').onclick = () => { mobile = !mobile; paint(); };
+  };
+  paint();
+  timer = setInterval(() => { left--; if (left <= 0) return done({ ok:false, expired:true }); const t = box.querySelector('.timer'); if (t) t.textContent = `Link expires in ${String(Math.floor(left/60)).padStart(2,'0')}:${String(left%60).padStart(2,'0')}`; }, 1000);
+ });
+}
+function askOtp(i, s) {
+ return new Promise(resolve => {
+  if (fast) return resolve({ ok: !s.manualFail, tries: s.manualFail ? 3 : 1, auto: true });
+  const code = String(100000 + Math.abs(hash(s.form.aadhaar + Date.now())) % 900000);
+  const last4 = (s.form.mobile || '0000').slice(-4);
+  const box = document.createElement('div'); box.className = 'otp';
+  box.innerHTML = `<label for="otpIn">Enter the 6 digit OTP sent to the mobile ending ${esc(last4)}</label><div class="ln"><input id="otpIn" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button type="button" class="btn-primary" id="otpGo">Verify OTP</button></div><p class="demo">Simulated OTP for this test: <b>${code}</b> <button type="button" class="btn-quiet" id="otpFill" style="min-height:32px;padding:0 6px">Fill it in</button></p><p class="small" id="otpMsg" aria-live="polite"></p>`;
+  $('sg'+i).querySelector('div').appendChild(box);
+  let tries = 0;
+  $('otpFill').onclick = () => { $('otpIn').value = code; $('otpIn').focus(); };
+  const go = () => {
+   tries++;
+   if ($('otpIn').value.trim() === code) { box.remove(); resolve({ ok:true, tries }); }
+   else if (tries >= 3) { box.remove(); resolve({ ok:false, tries }); }
+   else { $('otpMsg').textContent = `That OTP is wrong. ${3 - tries} ${3 - tries === 1 ? 'try' : 'tries'} left.`; $('otpMsg').style.color = 'var(--bad)'; $('otpIn').value=''; $('otpIn').focus(); }
+  };
+  $('otpGo').onclick = go; $('otpIn').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  $('otpIn').focus({ preventScroll:true });
+ });
+}
+
+/* ---------- pipeline ---------- */
+async function runCheck(s) {
+ const f = s.form, flags = [], soft = [];
+ const out = (status, reason, extra = {}) => ({ status, reason, flags, soft, score: Math.min(100, soft.reduce((a,b) => a + b.w, 0)), ...extra });
+ const skipFrom = n => { for (let j = n; j < STAGES.length; j++) setStage(j, 'skip', []); };
+
+ setStage(0, 'run'); await pause();
+ const missF = FIELDS.filter(k => !String(f[k] || '').trim());
+ const needDocs = DOCS.filter(([k]) => k !== 'inc' || f.entity === 'company');
+ const missD = needDocs.filter(([k]) => !s.docs[k] && !s.up?.[k]).map(([,n]) => n);
+ const junkD = needDocs.filter(([k]) => s.docs[k] === 'junk' && !s.up?.[k]).map(([,n]) => n);
+ const l0 = [[missF.length ? 'warn' : '', missF.length ? `Missing: ${missF.map(k => LABELS[k]).join(', ')}` : 'All required fields filled'],
+  [missD.length ? 'warn' : '', missD.length ? `Missing documents: ${missD.join(', ')}` : `All ${needDocs.length} required documents attached`]];
+ if (junkD.length) l0.push(['fail', `Wrong file attached as: ${junkD.join(', ')}`]);
+ if (missF.length >= 3 || missD.length >= 2 || junkD.length) {
+  setStage(0, 'ret', l0); skipFrom(1);
+  const items = [...missF.map(k => `Please add your ${LABELS[k]}.`), ...missD.map(n => `Please upload your ${n}.`), ...junkD.map(n => `The file attached as ${n} is not that document. Please upload the correct one.`)];
+  return out('returned', missF.length >= 3 ? `${missF.length} required fields missing` : junkD.length ? 'Wrong document attached' : `${missD.length} documents missing`, { items });
+ }
+ if (missF.length || missD.length) flags.push({ text:`Missing ${[...missF.map(k => LABELS[k]), ...missD].join(', ')}`, items:[...missF.map(k => `Your ${LABELS[k]}.`), ...missD.map(n => `A clear copy of your ${n}.`)] });
+ setStage(0, missF.length || missD.length ? 'warn' : 'pass', l0);
+
+ setStage(1, 'run'); await pause();
+ const read = {}, l1 = [];
+ for (const [k,n] of needDocs) {
+  if (s.up?.[k]) {
+   try { setStage(1, 'run', [...l1, ['', `Reading the ${n} with ${READER.label}…`]]); read[k] = await readDoc(k, s.up[k]); }
+   catch (e) { read[k] = null; l1.push(['warn', `${n}: could not be read, typed details used instead`]); continue; }
+   if (read[k] === 'junk') { setStage(1, 'ret', [...l1, ['fail', `${n}: this file is not a ${n}`]]); skipFrom(2); return out('returned', 'Wrong document attached', { items:[`The file attached as ${n} is not that document. Please upload the correct one.`] }); }
+   if (read[k] === 'unreadable') { setStage(1, 'ret', [...l1, ['fail', `${n}: too blurry or dark to read`]]); skipFrom(2); return out('returned', 'Document could not be read', { items:[`The ${n} you uploaded is too blurry or dark to read. Please upload a clear photo or scan.`] }); }
+   read[k].by = read[k].byOverride || READER.label; delete read[k].byOverride;
+  } else read[k] = s.docs[k] || null;
+  const d = read[k]; if (!d) continue;
+  const key = d.number || d.gstin || d.account || d.cin;
+  const sure = (d.conf ?? 1) >= 0.6;
+  l1.push([sure ? '' : 'warn', `${n}: ${key || 'number not found'}${d.by ? ` (read by ${d.by})` : ''}${sure ? '' : `, not clearly readable (${Math.round((d.conf||0)*100)}% sure)`}`]);
+  if (!sure) soft.push({ id:'S6', w:10, text:`${n} number not clearly readable` });
+ }
+ for (const [n, doc, typed, docVal] of [['PAN','PAN card', f.pan, read.pan?.number], ['GSTIN','GST certificate', f.gstin, read.gst?.gstin], ['Account number','cancelled cheque', f.account, read.chq?.account]]) {
+  if (!docVal) continue;
+  if (typed !== docVal) { soft.push({ id:'S5', w:10, text:`${n} entered (${typed}) differs from the ${doc} (${docVal})` }); l1.push(['warn', `${n} entered (${typed}) does not match the ${doc} (${docVal})`]); }
+  else l1.push(['', `${n} entered matches the ${doc}`]);
+ }
+ setStage(1, l1.some(x => x[0]==='warn') ? 'warn' : 'pass', l1);
+
+ setStage(2, 'run'); await pause();
+ const panOk = RX.pan.test(f.pan), gstOk = gstValid(f.gstin), ifscOk = RX.ifsc.test(f.ifsc);
+ const l2 = [[panOk?'':'fail', `PAN ${f.pan}: ${panOk ? 'valid' : 'wrong format'}`],
+  [gstOk?'':'fail', `GSTIN ${f.gstin}: ${gstOk ? 'valid, check digit correct' : RX.gst.test(f.gstin) ? 'check digit is wrong' : 'wrong format'}`],
+  [ifscOk?'':'fail', `IFSC ${f.ifsc}: ${ifscOk ? 'valid' : 'wrong format, 5th character must be 0'}`]];
+ if (!panOk || !gstOk || !ifscOk) { setStage(2, 'fail', l2); skipFrom(3); return out('rejected', !panOk ? 'PAN is not valid' : !gstOk ? 'GSTIN is not valid' : 'IFSC is not valid', { hard: l2.filter(x => x[0]==='fail').map(x => x[1]) }); }
+ setStage(2, 'pass', l2);
+
+ setStage(3, 'run'); await pause();
+ const inner = f.gstin.slice(2, 12);
+ if (inner !== f.pan) {
+  skipFrom(4);
+  const cardPan = read.pan?.number;
+  const msg = cardPan === inner ? `Your PAN card and GST certificate both show PAN ${inner}, but you entered ${f.pan}. Please correct the PAN in your submission.`
+   : cardPan === f.pan ? `Your PAN card shows ${f.pan}, but your GSTIN belongs to PAN ${inner}. Please upload the GST certificate for this PAN, or correct your GSTIN.`
+   : `The PAN on your GST certificate (${inner}) does not match the PAN you entered (${f.pan}). Please upload the correct GST certificate or correct your PAN.`;
+  setStage(3, 'ret', [['fail', `GSTIN contains PAN ${inner}, but the PAN entered is ${f.pan}`]].concat(cardPan ? [[cardPan === inner ? 'fail' : '', `PAN card shows ${cardPan}`]] : []));
+  return out('returned', 'PAN does not match the GSTIN', { items:[msg] });
+ }
+ setStage(3, 'pass', [['', `GSTIN contains ${inner}, same as the PAN entered`]]);
+
+ setStage(4, 'run'); await pause();
+ const g = s.mock?.gst || { status:'Active', months:24, filed:true };
+ const l4 = [[g.status === 'Active' ? '' : 'fail', `Status: ${g.status}`]];
+ if (g.status !== 'Active') { setStage(4, 'fail', l4); skipFrom(5); return out('rejected', `GSTIN is ${g.status.toLowerCase()}`, { hard:[`GSTIN is ${g.status.toLowerCase()} on the GST portal`] }); }
+ l4.push([g.months < 6 ? 'warn' : '', `Registered ${g.months} months ago`]); if (g.months < 6) soft.push({ id:'S8', w:15, text:`GSTIN registered only ${g.months} months ago` });
+ l4.push([g.filed ? '' : 'warn', g.filed ? 'Returns filed for the last 2 periods' : 'No returns filed for the last 2 periods']); if (!g.filed) soft.push({ id:'S7', w:15, text:'No GST returns in the last 2 periods' });
+ const gState = STATES[f.gstin.slice(0,2)] || 'unknown';
+ l4.push([gState === f.state ? '' : 'warn', gState === f.state ? `GSTIN state matches address (${f.state})` : `GSTIN state ${gState}, address state ${f.state}`]); if (gState !== f.state) soft.push({ id:'S3', w:15, text:`GSTIN is from ${gState}, address is in ${f.state}` });
+ const pe = f.pan[3], want = ENT_CH[f.entity];
+ l4.push([pe === want ? '' : 'warn', pe === want ? `PAN type matches a ${ENT_LABEL[f.entity]}` : `PAN type is ${ENT_NAME[pe] || 'other'}, form says ${ENT_LABEL[f.entity]}`]); if (pe !== want) soft.push({ id:'S4', w:15, text:`PAN belongs to ${ENT_NAME[pe] === 'individual' ? 'an individual' : 'a ' + (ENT_NAME[pe] || 'other entity')}, form says ${ENT_LABEL[f.entity]}` });
+ setStage(4, l4.some(x => x[0]==='warn') ? 'warn' : 'pass', l4);
+
+ setStage(5, 'run', [['', 'Waiting for the vendor to pay ₹1 from the account']]);
+ const pay = await askRpd(5, s);
+ if (!pay.ok) { setStage(5, 'ret', [['fail', 'The vendor did not pay within 10 minutes, so the link expired']]); skipFrom(6); return out('returned', 'Bank account not verified', { items:['Please pay ₹1 by UPI from the bank account you want to register, using the new link we send you. The ₹1 is refunded automatically.'] }); }
+ const bankName = s.mock?.bankName || read.chq?.holder || f.legalName;
+ const paidFrom = s.mock?.paidAccount || f.account;
+ const sBiz = sim(bankName, f.legalName), sOwn = f.entity === 'proprietor' ? sim(bankName, f.signatory) : 0, best = Math.max(sBiz, sOwn);
+ const l5 = [['', `₹1 received by UPI from account ending ${paidFrom.slice(-4)}. Bank says holder is "${bankName}". Refund started.`], [best >= 80 ? '' : 'warn', `Name match with ${sOwn > sBiz ? 'owner ' + f.signatory : 'business name'}: ${best}%`]];
+ if (best < 50) soft.push({ id:'S1', w:30, text:`Bank account holder "${bankName}" is only ${best}% like the business name` });
+ else if (best < 80) soft.push({ id:'S1', w:15, text:`Bank account holder "${bankName}" is ${best}% like the business name` });
+ if (paidFrom !== f.account) { soft.push({ id:'S9', w:10, text:`Vendor paid from account ending ${paidFrom.slice(-4)}, not the one entered` }); l5.push(['warn', 'Paid from a different account than the one entered']); }
+ setStage(5, l5.some(x => x[0]==='warn') ? 'warn' : 'pass', l5);
+
+ setStage(6, 'run', [['', 'Waiting for the signatory to enter the OTP']]);
+ const otp = await askOtp(6, s);
+ if (!otp.ok) { setStage(6, 'fail', [['fail', 'OTP entered wrong 3 times']]); skipFrom(7); return out('rejected', 'Aadhaar OTP failed 3 times', { hard:['Aadhaar OTP was entered wrong 3 times'] }); }
+ const aName = s.mock?.aadhaarName || f.signatory, aSim = sim(aName, f.signatory);
+ const l6 = [['', `OTP verified${otp.auto ? '' : ` in ${otp.tries} ${otp.tries === 1 ? 'try' : 'tries'}`}`], [aSim >= 80 ? '' : 'warn', aSim >= 80 ? `Aadhaar name matches ${f.signatory}` : `Aadhaar name is "${aName}", signatory is "${f.signatory}"`]];
+ if (aSim < 80) soft.push({ id:'S2', w:20, text:`Aadhaar name "${aName}" is not the signatory "${f.signatory}"` });
+ setStage(6, aSim < 80 ? 'warn' : 'pass', l6);
+
+ setStage(7, 'run'); await pause();
+ const dup = registry().find(r => r.pan === f.pan || r.gstin === f.gstin || r.account === f.account);
+ if (dup) { setStage(7, 'fail', [['fail', `Matches ${dup.name}, already onboarded (internal check, not shown to the vendor)`]]); return out('rejected', 'Already used by an onboarded vendor', { hard:[`PAN, GSTIN or bank account already belongs to ${dup.name}`], silent:true }); }
+ const baseScore = Math.min(100, soft.reduce((a,b) => a + b.w, 0));
+ const l7 = [['', 'No match with onboarded vendors'], ['', `Fixed-rule risk score ${baseScore}`]];
+ let aiNote = null;
+ if (fast) l7.push(['', 'AI risk review skipped in batch runs; fixed weights used']);
+ else if (READER.kind === 'ocr') l7.push(['', 'AI risk review needs Claude (open in Claude or run with Claude Code); fixed weights used']);
+ else {
+  setStage(7, 'run', [...l7, ['', `${READER.label} is reviewing the risk…`]]);
+  try {
+   const rv = await aiRiskReview(f, read, g, soft);
+   for (const a of rv.changes) l7.push([a.to > a.from ? 'warn' : '', `AI: ${a.label} ${a.from} → ${a.to}. ${a.reason}`]);
+   if (rv.extra) { soft.push({ id:'AI', w: rv.extra.points, text:`AI review: ${rv.extra.reason}`, ai:true }); l7.push(['warn', `AI: +${rv.extra.points} for a pattern no rule covers. ${rv.extra.reason}`]); }
+   if (!rv.changes.length && !rv.extra) l7.push(['', 'AI found no reason to change the weights']);
+   if (rv.summary) aiNote = rv.summary;
+  } catch (e) { l7.push(['', 'AI risk review unavailable right now; fixed weights used']); }
+ }
+ const score = Math.min(100, soft.reduce((a,b) => a + b.w, 0));
+ if (score !== baseScore) l7.push(['', `Risk score after AI review ${score} (fixed rules ${baseScore})`]);
+ setStage(7, score >= 30 ? 'warn' : 'pass', [...l7, [score >= 30 ? 'warn' : '', `Final risk score ${score} of 100`]]);
+ if (score >= 61) return out('rejected', 'Risk score is too high', { baseScore, aiNote });
+ if (score >= 30 || flags.length) return out('pending', flags.length ? flags[0].text : 'Risk score needs a person to check', { baseScore, aiNote });
+ return out('approved', soft.length ? 'All checks passed with minor flags' : 'All checks passed', { baseScore, aiNote });
+}
+
+/* ---------- result ---------- */
+const TITLE = { approved:'Approved', pending:'Pending, waiting on reviewer', rejected:'Rejected', returned:'Pending, waiting on vendor' };
+const NEXT = { approved:'Vendor added to the approved list. A welcome email goes out.', pending:'Sent to the review queue for a person to decide.', rejected:'The vendor is told why. No one needs to act.', returned:'The vendor gets a list of what to fix and can submit again.' };
+function vendorEmail(f, r) {
+ const hi = `Hi ${f.signatory || 'team'},\n\n`, bye = `\n\nRegards,\nVendor onboarding team`;
+ const list = a => '\n\n- ' + a.join('\n- ');
+ if (r.status === 'approved') return hi + `Your registration for ${f.legalName} is approved. You can now send us invoices.` + bye;
+ if (r.status === 'returned') return hi + `Your registration for ${f.legalName} is pending. We need the following before we can continue:` + list(r.items) + `\n\nPlease update your submission and send it again.` + bye;
+ if (r.status === 'pending') {
+  const need = r.flags.flatMap(x => x.items || []);
+  if (need.length) return hi + `Your registration for ${f.legalName} is pending. Please send us the following so we can finish the review:` + list(need) + bye;
+  return hi + `Your registration for ${f.legalName} is pending. Our team is checking a few details and will reply within 2 working days. You may be asked for more documents.` + bye;
+ }
+ if (r.silent) return hi + `We are unable to onboard ${f.legalName} because we could not verify the details provided. If you think this is a mistake, reply to this email with supporting documents.` + bye;
+ const why = [...(r.hard || []), ...r.soft.filter(x => !x.ai).map(x => x.text.replace(/ \(AI weight.*\)$/, ''))];
+ return hi + `We are unable to onboard ${f.legalName}. Reason: ${r.reason.toLowerCase()}.` + (why.length ? list(why) : '') + `\n\nIf you think this is a mistake, reply to this email with supporting documents.` + bye;
+}
+function reviewEmail(run, act) {
+ const f = run.form, hi = `Hi ${f.signatory || 'team'},\n\n`, bye = `\n\nRegards,\nVendor onboarding team`;
+ if (act === 'approve') return hi + `Your registration for ${f.legalName} is approved after review. You can now send us invoices.` + bye;
+ if (act === 'reject') return hi + `After review, we are unable to onboard ${f.legalName}. If you think this is a mistake, reply to this email with supporting documents.` + bye;
+ const asks = run.reasons.map(([t]) => t);
+ return hi + `Your registration for ${f.legalName} is still pending. Our checks found the points below. Please reply with an explanation or a supporting document for each, or correct your submission:\n\n- ` + asks.join('\n- ') + bye;
+}
+function reasonsOf(r) {
+ const list = [];
+ (r.hard || []).forEach(t => list.push([t, 'Must pass']));
+ (r.items || []).forEach(t => list.push([t, 'To fix']));
+ r.flags.forEach(x => list.push([x.text, 'Missing']));
+ r.soft.forEach(x => list.push([x.text, '+' + x.w]));
+ return list;
+}
+function resultHTML(run) {
+ const st = run.review?.status || run.status;
+ const pos = Math.min(100, run.score);
+ return `<div class="result"><span class="st ${st}">${TITLE[st]}</span>
+ <h2>${esc(run.reason)}</h2><p class="mute small">${esc(run.review ? run.review.label + '.' : NEXT[run.status])}</p>
+ ${['returned'].includes(run.status) && !run.score ? '' : `<div class="meter"><div class="track"><span class="pin" style="left:${pos}%"></span></div><div class="scale"><span>Risk ${run.score}${run.baseScore !== undefined && run.baseScore !== run.score ? ` (fixed rules ${run.baseScore})` : ''}</span><span>30 review · 61 reject</span></div></div>`}
+ ${run.aiNote ? `<p class="small" style="margin-top:12px"><b>AI reviewer:</b> ${esc(run.aiNote)}</p>` : ''}
+ ${run.reasons.length ? `<ul class="reasons">${run.reasons.map(([t,b]) => `<li><span>${esc(t)}</span><b>${esc(b)}</b></li>`).join('')}</ul>` : '<p class="small mute" style="margin-top:14px">No issues found.</p>'}
+ <div class="mail"><h3>${run.review ? 'Email sent to vendor after review' : 'Email sent to vendor'}</h3><pre id="mailTxt">${esc(run.email)}</pre><div class="acts"><button type="button" data-copy>Copy email</button>${sample ? '<button type="button" data-ai class="btn-quiet">Rewrite with Claude</button>' : ''}<span class="small mute" id="mailMsg" aria-live="polite"></span></div></div></div>`;
+}
+let shownRun = null;
+function showResult(run) {
+ shownRun = run; $('resultBox').innerHTML = resultHTML(run);
+ if (!fast && innerWidth < 960 && !$('v-verify').hidden) $('resultBox').scrollIntoView({ block:'start' });
+}
+$('resultBox').addEventListener('click', async e => {
+ if (e.target.matches('[data-copy]')) { try { await navigator.clipboard.writeText($('mailTxt').textContent); $('mailMsg').textContent = 'Email copied'; } catch { $('mailMsg').textContent = 'Select the text to copy it.'; } }
+ if (e.target.matches('[data-ai]') && shownRun) {
+  $('mailMsg').textContent = 'Claude is rewriting…';
+  try { const v = await sample(`Rewrite this vendor onboarding email to be warm, clear and short (under 120 words). Keep every fact and every requested item. Plain text only, no subject line.\n\n${shownRun.email}`, { modelTier:'default' });
+   shownRun.email = v.text.trim(); $('mailTxt').textContent = shownRun.email; saveRuns(); $('mailMsg').textContent = 'Rewritten by Claude'; }
+  catch (err) { $('mailMsg').textContent = err.code === 'not_granted' ? 'Claude access was not allowed.' : 'Claude could not rewrite it right now.'; }
+ }
+});
+
+function saveRuns() { store.set('vo-runs-v2', runs); renderLists(); }
+function addToRegistry(f) { registryAdds.push({ name:f.legalName, pan:f.pan, gstin:f.gstin, account:f.account }); store.set('vo-registry-v2', registryAdds); }
+async function execute(s, show = true) {
+ $('runBtn').disabled = true;
+ try {
+  if (show) { location.hash = 'verify'; }
+  $('verTitle').textContent = s.form.legalName || 'Unnamed vendor';
+  $('verSub').textContent = `Submitted ${new Date().toLocaleString([], { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}`;
+  initStages();
+  const r = await runCheck(s);
+  const run = { id: Date.now() + '-' + Math.random().toString(36).slice(2,6), time: new Date().toISOString(), sample: s.id || null, form: s.form, status: r.status, score: r.score, baseScore: r.baseScore ?? r.score, aiNote: r.aiNote || '', reason: r.reason, reasons: reasonsOf(r), stages: stageLog.map(x => ({ ...x })), review: null };
+  run.email = vendorEmail(s.form, r);
+  showResult(run);
+  runs.unshift(run); runs = runs.slice(0, 200);
+  if (r.status === 'approved') addToRegistry(s.form);
+  saveRuns();
+  return run;
+ } finally { $('runBtn').disabled = false; }
+}
+function formSubmission() {
+ const form = Object.fromEntries(FIELDS.map(k => [k, $(k).value.trim()]));
+ ['pan','gstin','ifsc'].forEach(k => form[k] = form[k].toUpperCase().replace(/\s/g,''));
+ form.account = form.account.replace(/\s/g,'');
+ const docs = {};
+ for (const [k] of DOCS) { const st = docState(k); if (st?.kind === 'test') docs[k] = JSON.parse(JSON.stringify(st.d)); else if (st?.kind === 'junk') docs[k] = 'junk'; }
+ return { id: current?.id || null, form, docs, mock: current?.mock, manualFail: current?.manualFail, up: { ...uploads } };
+}
+$('form').addEventListener('submit', async e => {
+ e.preventDefault();
+ if (!$('consent').checked) { $('formMsg').textContent = 'Tick the consent box to continue.'; return; }
+ if (!$('legalName').value.trim()) { $('formMsg').textContent = 'Enter the legal business name to continue.'; $('legalName').focus(); return; }
+ $('formMsg').textContent = '';
+ await execute(formSubmission());
+});
+$('newBtn').addEventListener('click', () => { loadSample(''); location.hash = 'register'; });
+async function runAll() {
+ fast = true; $('allBtn').disabled = true; $('emptyAll').disabled = true;
+ const keep = location.hash;
+ try { for (const s of SAMPLES.filter(x => !x.uploadOnly)) { await execute({ ...JSON.parse(JSON.stringify(s)), manualFail: s.manualFail, up:{} }, false); await sleep(60); } }
+ finally { fast = false; $('allBtn').disabled = false; $('emptyAll').disabled = false; location.hash = keep === '#verify' ? 'history' : keep; route(); }
+}
+$('allBtn').addEventListener('click', runAll);
+$('emptyAll').addEventListener('click', runAll);
+$('resetBtn').addEventListener('click', () => { runs = []; registryAdds = []; store.set('vo-registry-v2', []); saveRuns(); });
+
+/* ---------- lists ---------- */
+const when = t => new Date(t).toLocaleString([], { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
+function renderLists() {
+ const c = { approved:0, pending:0, returned:0, rejected:0 };
+ runs.forEach(r => c[r.review?.status || r.status]++);
+ const waiting = runs.filter(r => r.status === 'pending' && !r.review);
+ $('navCount').hidden = !waiting.length; $('navCount').textContent = waiting.length;
+ $('tiles').innerHTML = `<div class="tile"><div class="n">${runs.length}</div><div class="l">Vendors checked</div></div>` + ['approved','pending','returned','rejected'].map(k => `<div class="tile ${k}"><div class="n">${c[k]}</div><div class="l">${TITLE[k]}</div></div>`).join('');
+ $('runsEmpty').hidden = runs.length > 0;
+ $('runsBody').innerHTML = runs.map(r => { const st = r.review?.status || r.status; return `<tr><td data-l="Vendor" class="v">${esc(r.form.legalName || 'Unnamed')}<small>${esc(ENT_LABEL[r.form.entity] || '')}${r.sample ? ' · test ' + esc(r.sample) : ''}</small></td><td data-l="Result"><span class="pill ${st}">${TITLE[st]}</span>${r.review ? `<small class="mute" style="display:block;font-size:13px;margin-top:4px">${esc(r.review.label)}</small>` : ''}</td><td data-l="Risk score">${r.score}</td><td data-l="Main reason">${esc(r.reason)}</td><td data-l="Submitted">${when(r.time)}</td><td data-l=""><a href="#verify" class="open" data-open="${r.id}">View</a></td></tr>`; }).join('');
+ $('queueEmpty').hidden = waiting.length > 0;
+ $('queueBody').innerHTML = waiting.map(r => `<tr><td data-l="Vendor" class="v">${esc(r.form.legalName)}<small><a href="#verify" class="open" data-open="${r.id}">View checks</a></small></td><td data-l="Why">${r.reasons.map(([t]) => esc(t)).join('<br>')}</td><td data-l="Risk score">${r.score}</td><td data-l="Submitted">${when(r.time)}</td><td data-l="Decision"><div class="rev"><button type="button" class="ap" data-act="approve" data-id="${r.id}">Approve</button><button type="button" class="rj" data-act="reject" data-id="${r.id}">Reject</button><button type="button" data-act="info" data-id="${r.id}">Ask for info</button></div></td></tr>`).join('');
+}
+function openRun(id) {
+ const r = runs.find(x => x.id === id); if (!r) return;
+ $('verTitle').textContent = r.form.legalName || 'Unnamed vendor';
+ $('verSub').textContent = `Submitted ${when(r.time)}${r.sample ? ' · test vendor ' + r.sample : ''}`;
+ initStages(); (r.stages || []).forEach((s,i) => paintStage(i, s)); showResult(r);
+}
+document.addEventListener('click', e => {
+ const o = e.target.closest('[data-open]'); if (o) { openRun(o.dataset.open); return; }
+ const b = e.target.closest('button[data-act]'); if (!b) return;
+ const r = runs.find(x => x.id === b.dataset.id); if (!r) return;
+ const map = { approve:['approved','Approved by reviewer'], reject:['rejected','Rejected by reviewer'], info:['returned','Reviewer asked the vendor for more information'] };
+ const [status, label] = map[b.dataset.act];
+ r.review = { status, label, time: new Date().toISOString() };
+ r.email = reviewEmail(r, b.dataset.act);
+ if (status === 'approved') addToRegistry(r.form);
+ saveRuns();
+ openRun(r.id); location.hash = 'verify';
+});
+
+renderDocs(); renderLists(); validateAll(); updateToc(); route();
+
+(async () => {
+ const note = $('aiNote');
+ const say = () => {
+  const t = { claude:'Claude reads each upload and compares it with what you typed.', cc:'Your Claude Code reads each upload and compares it with what you typed.', ocr:'Uploads are read in your browser (text recognition, nothing leaves this device) and compared with what you typed.' }[READER.kind];
+  note.textContent = 'Document reading: ' + READER.label + '.'; $('docAi').textContent = t; renderDocs();
+ };
+ say();
+ if (window.claude?.use) {
+  try { sample = await Promise.race([window.claude.use('sample'), sleep(8000).then(() => null)]); } catch { sample = null; }
+  if (sample) { READER = { kind:'claude', label:'Claude' }; return say(); }
+ }
+ if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+  try { const h = await fetch('/api/health').then(r => r.json()); if (h?.reader === 'claude-code') { READER = { kind:'cc', label:'Claude Code' }; return say(); } } catch {}
+ }
+ say();
+})();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
