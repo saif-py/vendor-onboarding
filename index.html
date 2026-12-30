@@ -697,6 +697,11 @@ async function runCheck(s) {
   l1.push([sure ? '' : 'warn', `${n}: ${key || 'number not found'}${d.by ? ` (read by ${d.by})` : ''}${sure ? '' : `, not clearly readable (${Math.round((d.conf||0)*100)}% sure)`}`]);
   if (!sure) soft.push({ w:10, text:`${n} number not clearly readable` });
  }
+ for (const [n, doc, typed, docVal] of [['PAN','PAN card', f.pan, read.pan?.number], ['GSTIN','GST certificate', f.gstin, read.gst?.gstin], ['Account number','cancelled cheque', f.account, read.chq?.account]]) {
+  if (!docVal) continue;
+  if (typed !== docVal) { soft.push({ w:10, text:`${n} entered (${typed}) differs from the ${doc} (${docVal})` }); l1.push(['warn', `${n} entered (${typed}) does not match the ${doc} (${docVal})`]); }
+  else l1.push(['', `${n} entered matches the ${doc}`]);
+ }
  setStage(1, l1.some(x => x[0]==='warn') ? 'warn' : 'pass', l1);
 
  setStage(2, 'run'); await pause();
@@ -710,8 +715,13 @@ async function runCheck(s) {
  setStage(3, 'run'); await pause();
  const inner = f.gstin.slice(2, 12);
  if (inner !== f.pan) {
-  setStage(3, 'ret', [['fail', `GSTIN contains PAN ${inner}, but the PAN entered is ${f.pan}`]]); skipFrom(4);
-  return out('returned', 'PAN does not match the GSTIN', { items:[`The PAN on your GST certificate (${inner}) does not match the PAN you entered (${f.pan}). Please upload the correct GST certificate or correct your PAN.`] });
+  skipFrom(4);
+  const cardPan = read.pan?.number;
+  const msg = cardPan === inner ? `Your PAN card and GST certificate both show PAN ${inner}, but you entered ${f.pan}. Please correct the PAN in your submission.`
+   : cardPan === f.pan ? `Your PAN card shows ${f.pan}, but your GSTIN belongs to PAN ${inner}. Please upload the GST certificate for this PAN, or correct your GSTIN.`
+   : `The PAN on your GST certificate (${inner}) does not match the PAN you entered (${f.pan}). Please upload the correct GST certificate or correct your PAN.`;
+  setStage(3, 'ret', [['fail', `GSTIN contains PAN ${inner}, but the PAN entered is ${f.pan}`]].concat(cardPan ? [[cardPan === inner ? 'fail' : '', `PAN card shows ${cardPan}`]] : []));
+  return out('returned', 'PAN does not match the GSTIN', { items:[msg] });
  }
  setStage(3, 'pass', [['', `GSTIN contains ${inner}, same as the PAN entered`]]);
 
@@ -724,7 +734,7 @@ async function runCheck(s) {
  const gState = STATES[f.gstin.slice(0,2)] || 'unknown';
  l4.push([gState === f.state ? '' : 'warn', gState === f.state ? `GSTIN state matches address (${f.state})` : `GSTIN state ${gState}, address state ${f.state}`]); if (gState !== f.state) soft.push({ w:15, text:`GSTIN is from ${gState}, address is in ${f.state}` });
  const pe = f.pan[3], want = ENT_CH[f.entity];
- l4.push([pe === want ? '' : 'warn', pe === want ? `PAN type matches a ${ENT_LABEL[f.entity]}` : `PAN type is ${ENT_NAME[pe] || 'other'}, form says ${ENT_LABEL[f.entity]}`]); if (pe !== want) soft.push({ w:15, text:`PAN belongs to an ${ENT_NAME[pe] || 'other'}, form says ${ENT_LABEL[f.entity]}` });
+ l4.push([pe === want ? '' : 'warn', pe === want ? `PAN type matches a ${ENT_LABEL[f.entity]}` : `PAN type is ${ENT_NAME[pe] || 'other'}, form says ${ENT_LABEL[f.entity]}`]); if (pe !== want) soft.push({ w:15, text:`PAN belongs to ${ENT_NAME[pe] === 'individual' ? 'an individual' : 'a ' + (ENT_NAME[pe] || 'other entity')}, form says ${ENT_LABEL[f.entity]}` });
  setStage(4, l4.some(x => x[0]==='warn') ? 'warn' : 'pass', l4);
 
  setStage(5, 'run', [['', 'Waiting for the vendor to pay ₹1 from the account']]);
@@ -737,8 +747,6 @@ async function runCheck(s) {
  if (best < 50) soft.push({ w:30, text:`Bank account holder "${bankName}" is only ${best}% like the business name` });
  else if (best < 80) soft.push({ w:15, text:`Bank account holder "${bankName}" is ${best}% like the business name` });
  if (paidFrom !== f.account) { soft.push({ w:10, text:`Vendor paid from account ending ${paidFrom.slice(-4)}, not the one entered` }); l5.push(['warn', 'Paid from a different account than the one entered']); }
- for (const [n, typed, doc] of [['PAN', f.pan, read.pan?.number], ['GSTIN', f.gstin, read.gst?.gstin], ['Account number', f.account, read.chq?.account]])
-  if (doc && typed !== doc) { soft.push({ w:10, text:`${n} entered (${typed}) differs from the document (${doc})` }); l5.push(['warn', `${n} entered differs from the document`]); }
  setStage(5, l5.some(x => x[0]==='warn') ? 'warn' : 'pass', l5);
 
  setStage(6, 'run', [['', 'Waiting for the signatory to enter the OTP']]);
